@@ -33,7 +33,7 @@ Statuses: Not started, In progress, In review, Done.
 - [x] `.gitignore` (includes `env/`, `node_modules/`, `.kiro/`)
 - [x] `AGENTS.md` and `progress.md`
 - [x] Python requirements files
-- [ ] Local Python HTTP harness (stdlib only)
+- [x] Local Python HTTP harness (stdlib only): `backend/app.py`, `scripts/local_server.py`, `scripts/check_local_api.py`
 - [ ] Vite + React + Tailwind frontend scaffold
 - [ ] CDK infrastructure (us-east-1): DynamoDB, Cognito, HTTP API, Lambda, S3, CloudFront, Budgets
 - [ ] Username and password login (AUTH-1)
