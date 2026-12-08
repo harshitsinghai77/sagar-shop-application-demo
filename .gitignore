@@ -33,3 +33,6 @@ npm-debug.log*
 Thumbs.db
 .vscode/
 .idea/
+
+# CDK deploy outputs (regenerated on each deploy)
+infra/outputs.json

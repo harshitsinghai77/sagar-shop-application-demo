@@ -31,7 +31,6 @@ class ShopStack(cdk.Stack):
     def __init__(self, scope: Construct, construct_id: str, **kwargs) -> None:
         super().__init__(scope, construct_id, **kwargs)
 
-        # Data. pk/sk only: no GSI (extra write cost) and no PITR (extra storage cost) by owner decision.
         table = dynamodb.TableV2(
             self,
             "Table",
@@ -43,7 +42,6 @@ class ShopStack(cdk.Stack):
             removal_policy=cdk.RemovalPolicy.RETAIN,
         )
 
-        # Auth. Owner creates every account; no self sign-up.
         user_pool = cognito.UserPool(
             self,
             "UserPool",
@@ -69,7 +67,6 @@ class ShopStack(cdk.Stack):
             refresh_token_validity=cdk.Duration.days(7),
         )
 
-        # API Lambda. Only backend/ is packaged; boto3 comes from the runtime.
         log_group = logs.LogGroup(
             self, "ApiLogs", retention=logs.RetentionDays.ONE_MONTH, removal_policy=cdk.RemovalPolicy.DESTROY
         )
@@ -89,7 +86,6 @@ class ShopStack(cdk.Stack):
         )
         table.grant_read_write_data(function)
 
-        # HTTP API with Cognito JWT authorizer. Invalid tokens never reach Lambda.
         http_api = apigw.HttpApi(self, "HttpApi", create_default_stage=False)
         apigw.HttpStage(
             self,
@@ -114,7 +110,6 @@ class ShopStack(cdk.Stack):
                 authorizer=apigw.HttpNoneAuthorizer() if route_key in PUBLIC_ROUTES else jwt,
             )
 
-        # Frontend: private bucket behind CloudFront. /api/* goes to the HTTP API on the same origin, so no CORS.
         site_bucket = s3.Bucket(
             self,
             "SiteBucket",
