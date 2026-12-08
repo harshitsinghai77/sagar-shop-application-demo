@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+env/
+build/
+dist/
+*.zip
+cdk.out/
+.cdk.staging/
+
+# Secrets and local config
+.env
+.env.*
+!.env.example
+
+# Node / frontend
+node_modules/
+frontend/dist/
+npm-debug.log*
+*.local
+
+# Kiro and local tooling
+.kiro/
+
+# OS and editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

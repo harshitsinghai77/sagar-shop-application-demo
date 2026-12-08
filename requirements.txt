@@ -1,0 +1,2 @@
+# Runtime dependencies for the Lambda package.
+# Empty on purpose: the Python 3.15 Lambda runtime ships boto3, and the backend uses the standard library only.
