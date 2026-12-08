@@ -1,4 +1,4 @@
-"""Item master (ITEM-1 to ITEM-5). Items live in partition pk=ITEM, sk=<id>."""
+"""Item master (ITEM-1 to ITEM-5). Stored in the items table, keyed by id."""
 
 import difflib
 from http import HTTPStatus
@@ -7,7 +7,6 @@ from typing import Any
 from backend import db, validate
 from backend.web import ApiError, Event, Response, current_user, json_body, json_response, path_param, require_owner
 
-PK = "ITEM"
 ENTITY = "ITEM"
 PACK_SIZES = ("250g", "500g", "1kg", "2kg", "5kg", "piece")
 MAX_PRICE_PAISE = 10_000_000  # Rs 1,00,000 per pack
@@ -57,11 +56,11 @@ def _check_name(name: str, others: list[dict[str, Any]], confirm_similar: bool) 
     target = _normalize(name)
     for other in others:
         if _normalize(other["name"]) == target:
-            raise ApiError(HTTPStatus.CONFLICT, f"{other['name']} already exists", code="duplicate", existing=db.public(other))
+            raise ApiError(HTTPStatus.CONFLICT, f"{other['name']} already exists", code="duplicate", existing=other)
     if confirm_similar:
         return
     similar = [
-        db.public(other)
+        other
         for other in others
         if difflib.SequenceMatcher(None, target, _normalize(other["name"])).ratio() >= SIMILARITY
     ]
@@ -71,8 +70,8 @@ def _check_name(name: str, others: list[dict[str, Any]], confirm_similar: bool) 
 
 def list_items(event: Event) -> Response:
     current_user(event)
-    items = sorted(db.query_partition(PK), key=lambda i: i["name"].lower())
-    return json_response(HTTPStatus.OK, {"items": [db.public(i) for i in items], "pack_sizes": PACK_SIZES})
+    items = sorted(db.scan_all(ENTITY), key=lambda i: i["name"].lower())
+    return json_response(HTTPStatus.OK, {"items": items, "pack_sizes": PACK_SIZES})
 
 
 def create_item(event: Event) -> Response:
@@ -80,16 +79,16 @@ def create_item(event: Event) -> Response:
     require_owner(user)
     body = json_body(event)
     fields = _fields(body)
-    _check_name(fields["name"], db.query_partition(PK), body.get("confirm_similar") is True)
+    _check_name(fields["name"], db.scan_all(ENTITY), body.get("confirm_similar") is True)
     item_id = db.new_id()
     saved = db.save_with_audit(
-        entity_type=ENTITY, item={"pk": PK, "sk": item_id, "id": item_id, **fields}, old=None, actor=user.username, action="create"
+        kind=ENTITY, item={"id": item_id, **fields}, old=None, actor=user.username, action="create"
     )
     return json_response(HTTPStatus.CREATED, saved)
 
 
 def _load(item_id: str) -> dict[str, Any]:
-    item = db.get_item(PK, item_id)
+    item = db.get_item(ENTITY, item_id)
     if item is None:
         raise ApiError(HTTPStatus.NOT_FOUND, "item not found")
     return item
@@ -110,10 +109,10 @@ def update_item(event: Event) -> Response:
         raise ApiError(HTTPStatus.CONFLICT, "This item was merged and can no longer be edited")
     fields = _fields(body)
     if _normalize(fields["name"]) != _normalize(old["name"]):
-        others = [i for i in db.query_partition(PK) if i["id"] != old["id"]]
+        others = [i for i in db.scan_all(ENTITY) if i["id"] != old["id"]]
         _check_name(fields["name"], others, body.get("confirm_similar") is True)
     action = "deactivate" if old["active"] and not fields["active"] else "update"
-    saved = db.save_with_audit(entity_type=ENTITY, item={**old, **fields}, old=old, actor=user.username, action=action)
+    saved = db.save_with_audit(kind=ENTITY, item={**old, **fields}, old=old, actor=user.username, action=action)
     return json_response(HTTPStatus.OK, saved)
 
 
@@ -133,7 +132,7 @@ def merge_item(event: Event) -> Response:
     if old.get("merged_into"):
         raise ApiError(HTTPStatus.CONFLICT, "This item was already merged")
     saved = db.save_with_audit(
-        entity_type=ENTITY,
+        kind=ENTITY,
         item={**old, "active": False, "merged_into": target["id"], "merged_into_name": target["name"]},
         old=old,
         actor=user.username,

@@ -21,7 +21,8 @@ from typing import Any
 import boto3
 
 boto3.setup_default_session(profile_name=os.environ.get("AWS_PROFILE", "personal-dev"), region_name="us-east-1")
-os.environ.setdefault("TABLE_NAME", "gujarati-sweets-shop")
+for _env, _name in {"ITEMS_TABLE": "items", "VENDORS_TABLE": "vendors", "AUDIT_TABLE": "audit"}.items():
+    os.environ.setdefault(_env, f"gujarati-sweets-{_name}")
 
 from backend.app import ROUTES, lambda_handler  # noqa: E402
 from backend.routes import PUBLIC_ROUTES  # noqa: E402

@@ -12,6 +12,7 @@ from aws_cdk import (
     aws_cloudfront_origins as origins,
     aws_cognito as cognito,
     aws_dynamodb as dynamodb,
+    aws_iam as iam,
     aws_lambda as lambda_,
     aws_logs as logs,
     aws_s3 as s3,
@@ -24,17 +25,30 @@ sys.path.insert(0, str(REPO_ROOT))
 from backend.app import ROUTES  # noqa: E402
 from backend.routes import PUBLIC_ROUTES  # noqa: E402
 
-TABLE_NAME = "gujarati-sweets-shop"
+TABLE_PREFIX = "gujarati-sweets"
 
 
 class ShopStack(cdk.Stack):
     def __init__(self, scope: Construct, construct_id: str, **kwargs) -> None:
         super().__init__(scope, construct_id, **kwargs)
 
-        table = dynamodb.TableV2(
+        def entity_table(construct_id: str, name: str) -> dynamodb.TableV2:
+            return dynamodb.TableV2(
+                self,
+                construct_id,
+                table_name=f"{TABLE_PREFIX}-{name}",
+                partition_key=dynamodb.Attribute(name="id", type=dynamodb.AttributeType.STRING),
+                billing=dynamodb.Billing.on_demand(),
+                deletion_protection=True,
+                removal_policy=cdk.RemovalPolicy.RETAIN,
+            )
+
+        items_table = entity_table("ItemsTable", "items")
+        vendors_table = entity_table("VendorsTable", "vendors")
+        audit_table = dynamodb.TableV2(
             self,
-            "Table",
-            table_name=TABLE_NAME,
+            "AuditTable",
+            table_name=f"{TABLE_PREFIX}-audit",
             partition_key=dynamodb.Attribute(name="pk", type=dynamodb.AttributeType.STRING),
             sort_key=dynamodb.Attribute(name="sk", type=dynamodb.AttributeType.STRING),
             billing=dynamodb.Billing.on_demand(),
@@ -82,9 +96,22 @@ class ShopStack(cdk.Stack):
             memory_size=128,
             timeout=cdk.Duration.seconds(10),
             log_group=log_group,
-            environment={"TABLE_NAME": table.table_name, "USER_POOL_ID": user_pool.user_pool_id},
+            environment={
+                "ITEMS_TABLE": items_table.table_name,
+                "VENDORS_TABLE": vendors_table.table_name,
+                "AUDIT_TABLE": audit_table.table_name,
+                "USER_POOL_ID": user_pool.user_pool_id,
+            },
         )
-        table.grant_read_write_data(function)
+        items_table.grant_read_write_data(function)
+        vendors_table.grant_read_write_data(function)
+        # Audit is append-only for the API: no UpdateItem or DeleteItem (AUD-2).
+        function.add_to_role_policy(
+            iam.PolicyStatement(
+                actions=["dynamodb:PutItem", "dynamodb:GetItem", "dynamodb:Query"],
+                resources=[audit_table.table_arn],
+            )
+        )
 
         http_api = apigw.HttpApi(self, "HttpApi", create_default_stage=False)
         apigw.HttpStage(
@@ -143,7 +170,9 @@ class ShopStack(cdk.Stack):
         )
 
         for name, value in {
-            "TableName": table.table_name,
+            "ItemsTableName": items_table.table_name,
+            "VendorsTableName": vendors_table.table_name,
+            "AuditTableName": audit_table.table_name,
             "UserPoolId": user_pool.user_pool_id,
             "UserPoolClientId": client.user_pool_client_id,
             "ApiUrl": http_api.api_endpoint,

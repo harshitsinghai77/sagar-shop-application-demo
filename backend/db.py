@@ -1,6 +1,6 @@
-"""DynamoDB access. One table, pk/sk only.
+"""DynamoDB access. One table per entity type plus an append-only audit table.
 
-Every write goes through save_with_audit, which writes the entity and its audit record
+Every write goes through save_with_audit, which writes the entity and its audit records
 in one transaction (AUD-1), so a change can never exist without its history.
 """
 
@@ -19,14 +19,21 @@ from backend.web import ApiError
 
 logger = logging.getLogger(__name__)
 
-_table = None
+TABLE_ENV = {"ITEM": "ITEMS_TABLE", "VENDOR": "VENDORS_TABLE", "AUDIT": "AUDIT_TABLE"}
+IST = timezone(timedelta(hours=5, minutes=30))  # India has no DST, so a fixed offset is exact.
+
+_resource = None
 
 
-def table() -> Any:
-    global _table
-    if _table is None:
-        _table = boto3.resource("dynamodb").Table(os.environ["TABLE_NAME"])
-    return _table
+def _dynamodb() -> Any:
+    global _resource
+    if _resource is None:
+        _resource = boto3.resource("dynamodb")
+    return _resource
+
+
+def table(kind: str) -> Any:
+    return _dynamodb().Table(os.environ[TABLE_ENV[kind]])
 
 
 def now_iso() -> str:
@@ -37,62 +44,48 @@ def new_id() -> str:
     return uuid.uuid4().hex
 
 
-def query_partition(pk: str) -> list[dict[str, Any]]:
+def ist_date(iso_utc: str) -> str:
+    return datetime.fromisoformat(iso_utc).astimezone(IST).date().isoformat()
+
+
+def scan_all(kind: str) -> list[dict[str, Any]]:
+    # shortcut: full scan, fine for a few hundred items or vendors, switch to a keyed query if a table grows past a few thousand rows.
     items: list[dict[str, Any]] = []
-    kwargs: dict[str, Any] = {"KeyConditionExpression": Key("pk").eq(pk)}
+    kwargs: dict[str, Any] = {}
     while True:
-        page = table().query(**kwargs)
+        page = table(kind).scan(**kwargs)
         items.extend(page["Items"])
         if "LastEvaluatedKey" not in page:
             return items
         kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]
 
 
-def get_item(pk: str, sk: str) -> dict[str, Any] | None:
-    return table().get_item(Key={"pk": pk, "sk": sk}, ConsistentRead=True).get("Item")
+def get_item(kind: str, entity_id: str) -> dict[str, Any] | None:
+    return table(kind).get_item(Key={"id": entity_id}, ConsistentRead=True).get("Item")
 
 
-def audit_key(entity_type: str, entity_id: str) -> str:
-    return f"AUDIT#{entity_type}#{entity_id}"
+def _query_audit(pk: str) -> list[dict[str, Any]]:
+    records: list[dict[str, Any]] = []
+    kwargs: dict[str, Any] = {"KeyConditionExpression": Key("pk").eq(pk), "ScanIndexForward": False}
+    while True:
+        page = table("AUDIT").query(**kwargs)
+        records.extend(page["Items"])
+        if "LastEvaluatedKey" not in page:
+            return [_strip_keys(record) for record in records]
+        kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]
 
 
-IST = timezone(timedelta(hours=5, minutes=30))  # India has no DST, so a fixed offset is exact.
+def _strip_keys(record: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in record.items() if key != "pk"}
 
 
-def ist_date(iso_utc: str) -> str:
-    return datetime.fromisoformat(iso_utc).astimezone(IST).date().isoformat()
-
-
-def audit_day_key(iso_utc: str) -> str:
-    return f"AUDITLOG#{ist_date(iso_utc)}"
-
-
-def audit_log(day: str) -> list[dict[str, Any]]:
-    records = query_partition(f"AUDITLOG#{day}")
-    return [_public(record) for record in sorted(records, key=lambda r: r["sk"], reverse=True)]
-
-
-def _public(item: dict[str, Any] | None) -> dict[str, Any] | None:
-    if item is None:
-        return None
-    return {key: value for key, value in item.items() if key not in ("pk", "sk")}
-
-
-def save_with_audit(
-    *,
-    entity_type: str,
-    item: dict[str, Any],
-    old: dict[str, Any] | None,
-    actor: str,
-    action: str,
-) -> dict[str, Any]:
-    """Write item (create when old is None, else update guarded by version) plus an audit record."""
+def save_with_audit(*, kind: str, item: dict[str, Any], old: dict[str, Any] | None, actor: str, action: str) -> dict[str, Any]:
+    """Write item (create when old is None, else update guarded by version) plus its audit records."""
     at = now_iso()
-    version = int(old["version"]) + 1 if old else 1
-    item = {**item, "version": version, "updated_at": at, "updated_by": actor}
+    item = {**item, "version": int(old["version"]) + 1 if old else 1, "updated_at": at, "updated_by": actor}
     if old is None:
         item |= {"created_at": at, "created_by": actor}
-        condition: dict[str, Any] = {"ConditionExpression": "attribute_not_exists(pk)"}
+        condition: dict[str, Any] = {"ConditionExpression": "attribute_not_exists(id)"}
     else:
         item |= {"created_at": old["created_at"], "created_by": old["created_by"]}
         condition = {
@@ -100,42 +93,39 @@ def save_with_audit(
             "ExpressionAttributeNames": {"#v": "version"},
             "ExpressionAttributeValues": {":expected": old["version"]},
         }
-    audit = {
-        "pk": audit_key(entity_type, item["id"]),
+    record = {
         "sk": f"{at}#{new_id()}",
-        "entity_type": entity_type,
+        "entity_type": kind,
         "entity_id": item["id"],
         "action": action,
         "actor": actor,
         "at": at,
-        "old": _public(old),
-        "new": _public(item),
+        "old": old,
+        "new": item,
     }
-    # Same record again in the day partition, for the global audit view without a GSI.
-    daily_audit = {**audit, "pk": audit_day_key(at)}
-    name = table().name
+    audit_table = table("AUDIT").name
+    new_only = {"ConditionExpression": "attribute_not_exists(pk)"}
     try:
         # The resource's client serializes native Python values for us.
-        table().meta.client.transact_write_items(
+        _dynamodb().meta.client.transact_write_items(
             TransactItems=[
-                {"Put": {"TableName": name, "Item": item, **condition}},
-                {"Put": {"TableName": name, "Item": audit, "ConditionExpression": "attribute_not_exists(pk)"}},
-                {"Put": {"TableName": name, "Item": daily_audit, "ConditionExpression": "attribute_not_exists(pk)"}},
+                {"Put": {"TableName": table(kind).name, "Item": item, **condition}},
+                {"Put": {"TableName": audit_table, "Item": {"pk": f"{kind}#{item['id']}", **record}, **new_only}},
+                {"Put": {"TableName": audit_table, "Item": {"pk": f"DAY#{ist_date(at)}", **record}, **new_only}},
             ]
         )
     except ClientError as error:
         if error.response["Error"]["Code"] == "TransactionCanceledException":
-            logger.info("Write conflict on %s %s", entity_type, item["id"])
+            logger.info("Write conflict on %s %s", kind, item["id"])
             raise ApiError(HTTPStatus.CONFLICT, "This entry was changed by someone else. Reload and try again.") from None
         raise
-    logger.info("%s %s %s by %s", action, entity_type, item["id"], actor)
-    return _public(item)
+    logger.info("%s %s %s by %s", action, kind, item["id"], actor)
+    return item
 
 
-def history(entity_type: str, entity_id: str) -> list[dict[str, Any]]:
-    records = query_partition(audit_key(entity_type, entity_id))
-    return [_public(record) for record in sorted(records, key=lambda r: r["sk"], reverse=True)]
+def history(kind: str, entity_id: str) -> list[dict[str, Any]]:
+    return _query_audit(f"{kind}#{entity_id}")
 
 
-def public(item: dict[str, Any]) -> dict[str, Any]:
-    return _public(item)
+def audit_log(day: str) -> list[dict[str, Any]]:
+    return _query_audit(f"DAY#{day}")

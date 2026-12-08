@@ -1,4 +1,4 @@
-"""Vendors (VEND-1). Vendors live in partition pk=VENDOR, sk=<id>."""
+"""Vendors (VEND-1). Stored in the vendors table, keyed by id."""
 
 from http import HTTPStatus
 from typing import Any
@@ -6,7 +6,6 @@ from typing import Any
 from backend import db, validate
 from backend.web import ApiError, Event, Response, current_user, json_body, json_response, path_param, require_owner
 
-PK = "VENDOR"
 ENTITY = "VENDOR"
 
 
@@ -29,18 +28,18 @@ def _check_unique(name: str, others: list[dict[str, Any]]) -> None:
 
 def list_vendors(event: Event) -> Response:
     current_user(event)
-    vendors = sorted(db.query_partition(PK), key=lambda v: (not v["is_main"], v["name"].lower()))
-    return json_response(HTTPStatus.OK, {"vendors": [db.public(v) for v in vendors]})
+    vendors = sorted(db.scan_all(ENTITY), key=lambda v: (not v["is_main"], v["name"].lower()))
+    return json_response(HTTPStatus.OK, {"vendors": vendors})
 
 
 def create_vendor(event: Event) -> Response:
     user = current_user(event)
     require_owner(user)
     fields = _fields(json_body(event))
-    _check_unique(fields["name"], db.query_partition(PK))
+    _check_unique(fields["name"], db.scan_all(ENTITY))
     vendor_id = db.new_id()
     saved = db.save_with_audit(
-        entity_type=ENTITY, item={"pk": PK, "sk": vendor_id, "id": vendor_id, **fields}, old=None, actor=user.username, action="create"
+        kind=ENTITY, item={"id": vendor_id, **fields}, old=None, actor=user.username, action="create"
     )
     return json_response(HTTPStatus.CREATED, saved)
 
@@ -48,7 +47,7 @@ def create_vendor(event: Event) -> Response:
 def update_vendor(event: Event) -> Response:
     user = current_user(event)
     require_owner(user)
-    old = db.get_item(PK, path_param(event, "id"))
+    old = db.get_item(ENTITY, path_param(event, "id"))
     if old is None:
         raise ApiError(HTTPStatus.NOT_FOUND, "vendor not found")
     body = json_body(event)
@@ -56,7 +55,7 @@ def update_vendor(event: Event) -> Response:
         raise ApiError(HTTPStatus.CONFLICT, "This entry was changed by someone else. Reload and try again.")
     fields = _fields(body)
     if fields["name"].lower() != old["name"].lower():
-        _check_unique(fields["name"], [v for v in db.query_partition(PK) if v["id"] != old["id"]])
+        _check_unique(fields["name"], [v for v in db.scan_all(ENTITY) if v["id"] != old["id"]])
     action = "deactivate" if old["active"] and not fields["active"] else "update"
-    saved = db.save_with_audit(entity_type=ENTITY, item={**old, **fields}, old=old, actor=user.username, action=action)
+    saved = db.save_with_audit(kind=ENTITY, item={**old, **fields}, old=old, actor=user.username, action=action)
     return json_response(HTTPStatus.OK, saved)
