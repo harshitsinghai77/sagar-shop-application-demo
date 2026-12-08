@@ -18,6 +18,7 @@ Progress: `progress.md`.
 - DynamoDB: one on-demand table per entity (`gujarati-sweets-items`, `-vendors`, keyed by `id`) plus `gujarati-sweets-audit` (`pk`/`sk`: `ITEM#<id>` for an entry's history, `DAY#<IST date>` for the daily log). The Lambda can only put and read audit records, never update or delete them. No GSI and no PITR, because both cost extra. Do not add paid DynamoDB features without asking the owner.
 - Every create, edit and delete writes the entity and its audit record in one DynamoDB transaction (`TransactWriteItems`). ACID matters more than the doubled write cost. Never split these into separate writes to save money.
 - Frontend: React with Vite, JavaScript (JSX) only, no TypeScript. Tailwind CSS with small in-house components in `frontend/src/components/`.
+- State: use `frontend/src/lib/state.js` (`createStore`/`useStore`, built on React's `useSyncExternalStore`). Do not add Redux or another state library. Do not use `localStorage` or `sessionStorage`.
 - Infrastructure: AWS CDK in Python (`infra/app.py`), CDK CLI installed locally in `infra/node_modules`.
 
 ## Nothing outside this folder
