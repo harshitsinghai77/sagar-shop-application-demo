@@ -2,15 +2,18 @@
 
 import logging
 from collections.abc import Callable
+from datetime import date
 from http import HTTPStatus
 from typing import Any
 
-from backend.web import ApiError, Event, Response, current_user, json_response
+from backend import db, items, vendors
+from backend.web import ApiError, Event, Response, current_user, json_response, path_param
 
 logging.getLogger().setLevel(logging.INFO)
 logger = logging.getLogger(__name__)
 
 Handler = Callable[[Event], Response]
+AUDITED_ENTITIES = {"item": items.ENTITY, "vendor": vendors.ENTITY}
 
 
 def health(event: Event) -> Response:
@@ -25,9 +28,38 @@ def me(event: Event) -> Response:
     )
 
 
+def entity_history(event: Event) -> Response:
+    """AUD-3: history of one entry. Owner and staff can read it."""
+    current_user(event)
+    entity_type = AUDITED_ENTITIES.get(path_param(event, "kind"))
+    if entity_type is None:
+        raise ApiError(HTTPStatus.NOT_FOUND, "unknown entry type")
+    return json_response(HTTPStatus.OK, {"history": db.history(entity_type, path_param(event, "id"))})
+
+
+def audit_log(event: Event) -> Response:
+    """AUD-3: global audit view, one IST day at a time. Owner and staff can read it."""
+    current_user(event)
+    day = (event.get("queryStringParameters") or {}).get("date") or db.ist_date(db.now_iso())
+    try:
+        day = date.fromisoformat(day).isoformat()
+    except ValueError:
+        raise ApiError(HTTPStatus.BAD_REQUEST, "date must be YYYY-MM-DD") from None
+    return json_response(HTTPStatus.OK, {"date": day, "records": db.audit_log(day)})
+
+
 ROUTES: dict[str, Handler] = {
     "GET /api/health": health,
     "GET /api/me": me,
+    "GET /api/items": items.list_items,
+    "POST /api/items": items.create_item,
+    "PUT /api/items/{id}": items.update_item,
+    "POST /api/items/{id}/merge": items.merge_item,
+    "GET /api/vendors": vendors.list_vendors,
+    "POST /api/vendors": vendors.create_vendor,
+    "PUT /api/vendors/{id}": vendors.update_vendor,
+    "GET /api/history/{kind}/{id}": entity_history,
+    "GET /api/audit": audit_log,
 }
 
 

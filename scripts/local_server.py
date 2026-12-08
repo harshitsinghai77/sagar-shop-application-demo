@@ -5,7 +5,8 @@ same handler runs locally and on Lambda. Run with:
     python -m scripts.local_server
 
 LOCAL ONLY: the bearer token payload is decoded without signature checks and passed
-as JWT claims. On AWS the HTTP API JWT authorizer verifies the token before Lambda runs.
+as JWT claims. Without a token a dev user is used (set LOCAL_AUTH=cognito to require tokens).
+On AWS the HTTP API JWT authorizer verifies the token before Lambda runs.
 """
 
 import base64
@@ -68,6 +69,10 @@ def build_event(method: str, raw_path: str, headers: dict[str, str], body: str) 
     route_key, params = match_route(method, path)
     request_context: dict[str, Any] = {"http": {"method": method, "path": path}}
     claims = unverified_claims(headers)
+    if not claims and os.environ.get("LOCAL_AUTH") != "cognito":
+        # Local dev identity while sign-in is parked. X-Dev-Role switches between owner and staff.
+        role = "staff" if headers.get("x-dev-role") == "staff" else "owner"
+        claims = {"username": f"dev-{role}", "cognito:groups": [role]}
     if claims:
         request_context["authorizer"] = {"jwt": {"claims": claims}}
     return {
