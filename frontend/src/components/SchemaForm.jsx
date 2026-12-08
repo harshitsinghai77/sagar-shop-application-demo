@@ -1,9 +1,11 @@
 /**
  * Renders a form from a JSON definition in src/forms/*.json.
- * Field types: text, textarea, integer, money, phone, boolean, select, prices.
+ * Field types: text, textarea, integer, money, phone, boolean, select, prices,
+ * lookup (type-ahead over existing values; the page supplies options via the lookups prop).
  * To add a field, add it to the JSON. The backend must also accept the new key
  * (backend/items.py or backend/vendors.py), since it only stores fields it validates.
  */
+import Combobox from './Combobox.jsx'
 import { ChevronIcon } from './icons.jsx'
 import { Field, Input, Select, Textarea, Toggle } from './ui.jsx'
 import { toPaise, toRupeesText } from '../lib/format.js'
@@ -101,7 +103,7 @@ function sectionOf(schema, field) {
 
 const WIDTHS = { full: 'col-span-6', half: 'col-span-3', third: 'col-span-2' }
 
-function FieldInput({ field, value, onChange, error, errors, suggestions, autoFocus }) {
+function FieldInput({ field, value, onChange, error, errors, lookup, autoFocus }) {
   switch (field.type) {
     case 'boolean':
       return (
@@ -135,10 +137,22 @@ function FieldInput({ field, value, onChange, error, errors, suggestions, autoFo
         </div>
       )
     default: {
-      const listId = suggestions?.length ? `suggest-${field.key}` : undefined
-      const common = { value, onChange: (e) => onChange(e.target.value), placeholder: field.placeholder, autoFocus, list: listId }
+      const common = { value, onChange: (e) => onChange(e.target.value), placeholder: field.placeholder, autoFocus }
       let control
-      if (field.type === 'textarea') control = <Textarea rows={2} {...common} />
+      if (field.type === 'lookup')
+        control = (
+          <Combobox
+            value={value}
+            onChange={onChange}
+            options={lookup?.options || []}
+            onSelect={(option) => (lookup?.onSelect ? lookup.onSelect(option) : onChange(option.label))}
+            createLabel={lookup?.createLabel}
+            placeholder={field.placeholder}
+            autoFocus={autoFocus}
+            invalid={!!error}
+          />
+        )
+      else if (field.type === 'textarea') control = <Textarea rows={2} {...common} />
       else if (field.type === 'select')
         control = (
           <Select {...common}>
@@ -164,20 +178,14 @@ function FieldInput({ field, value, onChange, error, errors, suggestions, autoFo
       return (
         <Field label={field.label} hint={field.hint} error={error} className={WIDTHS[field.width || 'full']}>
           {control}
-          {listId && (
-            <datalist id={listId}>
-              {suggestions.map((s) => (
-                <option key={s} value={s} />
-              ))}
-            </datalist>
-          )}
+          {lookup?.note}
         </Field>
       )
     }
   }
 }
 
-export default function SchemaForm({ schema, values, onChange, errors = {}, isEdit, suggestions = {} }) {
+export default function SchemaForm({ schema, values, onChange, errors = {}, isEdit, lookups = {} }) {
   const sections = schema.sections || [{ id: undefined }]
   let focused = false
   return (
@@ -200,7 +208,7 @@ export default function SchemaForm({ schema, values, onChange, errors = {}, isEd
                     onChange={(value) => onChange({ ...values, [field.key]: value })}
                     error={errors[field.key]}
                     errors={errors}
-                    suggestions={field.suggest_existing ? suggestions[field.key] : undefined}
+                    lookup={lookups[field.key]}
                     autoFocus={autoFocus}
                   />
                 )

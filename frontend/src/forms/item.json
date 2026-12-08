@@ -7,8 +7,8 @@
     { "id": "status", "edit_only": true }
   ],
   "fields": [
-    { "key": "name", "label": "Item name", "type": "text", "required": true, "max_length": 60, "placeholder": "Kaju Katli", "section": "main" },
-    { "key": "category", "label": "Category", "type": "text", "required": true, "max_length": 40, "placeholder": "Sweets", "suggest_existing": true, "section": "main", "width": "half" },
+    { "key": "name", "label": "Item name", "type": "lookup", "required": true, "max_length": 60, "placeholder": "Start typing, e.g. Kaju", "section": "main" },
+    { "key": "category", "label": "Category", "type": "lookup", "required": true, "max_length": 40, "placeholder": "Sweets", "section": "main", "width": "half" },
     { "key": "shelf_life_days", "label": "Shelf life (days)", "type": "integer", "required": true, "min": 1, "max": 365, "placeholder": "10", "section": "main", "width": "half" },
     {
       "key": "pack_sizes", "label": "Pack sizes and prices", "type": "prices", "required": true, "section": "prices",

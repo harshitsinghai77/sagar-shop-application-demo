@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, ApiError } from '../api.js'
+import { normalize } from '../components/Combobox.jsx'
 import History from '../components/History.jsx'
 import { ChevronIcon, PlusIcon } from '../components/icons.jsx'
 import SchemaForm, { initialValues, toBody } from '../components/SchemaForm.jsx'
@@ -15,8 +16,30 @@ function ItemForm({ item, items, categories, onSaved, onOpenItem }) {
   const [busy, setBusy] = useState(false)
   const [mergeInto, setMergeInto] = useState('')
 
+  const others = useMemo(() => items.filter((i) => i.id !== item?.id), [items, item])
+  const duplicate = values.name.trim() && others.find((i) => normalize(i.name) === normalize(values.name))
+  const lookups = {
+    name: {
+      options: others.map((i) => ({ value: i.id, label: i.name, hint: i.active ? i.category : `${i.category} ? inactive` })),
+      onSelect: (option) => onOpenItem(option.value),
+      createLabel: item ? undefined : (text) => `Add ?${text}? as a new item`,
+      note: duplicate && (
+        <span className="mt-1.5 flex items-center gap-2 text-sm text-red-600">
+          {duplicate.name} already exists.
+          <button type="button" className="font-medium underline" onClick={() => onOpenItem(duplicate.id)}>
+            Open it
+          </button>
+        </span>
+      ),
+    },
+    category: { options: categories.map((c) => ({ value: c, label: c })) },
+  }
+
   async function save(confirmSimilar = false) {
     const { body, errors: found } = toBody(itemSchema, values, { isEdit: !!item })
+    if (duplicate) found.name = ' '
+    const sameCategory = categories.find((c) => normalize(c) === normalize(body.category || ''))
+    if (sameCategory) body.category = sameCategory
     setErrors(found)
     setServerError('')
     if (Object.keys(found).length) return
@@ -84,7 +107,7 @@ function ItemForm({ item, items, categories, onSaved, onOpenItem }) {
         }}
         errors={errors}
         isEdit={!!item}
-        suggestions={{ category: categories }}
+        lookups={lookups}
       />
       {mergeTargets.length > 0 && (
         <div className="rounded-lg bg-zinc-50 p-3">

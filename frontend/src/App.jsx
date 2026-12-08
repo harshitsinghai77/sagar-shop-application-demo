@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, devRole, setDevRole } from './api.js'
-import { BoxIcon, ClockIcon, TruckIcon } from './components/icons.jsx'
+import { BellIcon, BoxIcon, ClockIcon, TruckIcon } from './components/icons.jsx'
 import { Segmented, Spinner } from './components/ui.jsx'
 import Activity from './pages/Activity.jsx'
+import Alerts from './pages/Alerts.jsx'
 import Items from './pages/Items.jsx'
 import Vendors from './pages/Vendors.jsx'
 
 const PAGES = [
   { id: 'items', label: 'Items', icon: BoxIcon, component: Items },
   { id: 'vendors', label: 'Vendors', icon: TruckIcon, component: Vendors },
+  { id: 'alerts', label: 'Alerts', icon: BellIcon, component: Alerts },
   { id: 'activity', label: 'Activity', icon: ClockIcon, component: Activity },
 ]
 
