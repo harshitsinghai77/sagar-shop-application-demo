@@ -8,6 +8,10 @@ from backend import db, validate
 from backend.web import ApiError, Event, Response, current_user, json_body, json_response, path_param, require_owner
 
 ENTITY = "ITEM"
+# What the UI lists and edits; audit fields (created_*, updated_*) are only read via history.
+LIST_FIELDS = ("id", "name", "category", "shelf_life_days", "pack_sizes", "low_stock_threshold",
+               "first_alert_pct", "second_alert_days", "active", "merged_into", "merged_into_name", "version")
+NAME_FIELDS = ("id", "name", "category", "active")
 PACK_SIZES = ("250g", "500g", "1kg", "2kg", "5kg", "piece")
 MAX_PRICE_PAISE = 10_000_000  # Rs 1,00,000 per pack
 SIMILARITY = 0.8
@@ -70,7 +74,7 @@ def _check_name(name: str, others: list[dict[str, Any]], confirm_similar: bool) 
 
 def list_items(event: Event) -> Response:
     current_user(event)
-    items = sorted(db.scan_all(ENTITY), key=lambda i: i["name"].lower())
+    items = sorted(db.scan_all(ENTITY, LIST_FIELDS), key=lambda i: i["name"].lower())
     return json_response(HTTPStatus.OK, {"items": items, "pack_sizes": PACK_SIZES})
 
 
@@ -79,7 +83,7 @@ def create_item(event: Event) -> Response:
     require_owner(user)
     body = json_body(event)
     fields = _fields(body)
-    _check_name(fields["name"], db.scan_all(ENTITY), body.get("confirm_similar") is True)
+    _check_name(fields["name"], db.scan_all(ENTITY, NAME_FIELDS), body.get("confirm_similar") is True)
     item_id = db.new_id()
     saved = db.save_with_audit(
         kind=ENTITY, item={"id": item_id, **fields}, old=None, actor=user.username, action="create"
@@ -109,7 +113,7 @@ def update_item(event: Event) -> Response:
         raise ApiError(HTTPStatus.CONFLICT, "This item was merged and can no longer be edited")
     fields = _fields(body)
     if _normalize(fields["name"]) != _normalize(old["name"]):
-        others = [i for i in db.scan_all(ENTITY) if i["id"] != old["id"]]
+        others = [i for i in db.scan_all(ENTITY, NAME_FIELDS) if i["id"] != old["id"]]
         _check_name(fields["name"], others, body.get("confirm_similar") is True)
     action = "deactivate" if old["active"] and not fields["active"] else "update"
     saved = db.save_with_audit(kind=ENTITY, item={**old, **fields}, old=old, actor=user.username, action=action)

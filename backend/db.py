@@ -48,10 +48,17 @@ def ist_date(iso_utc: str) -> str:
     return datetime.fromisoformat(iso_utc).astimezone(IST).date().isoformat()
 
 
-def scan_all(kind: str) -> list[dict[str, Any]]:
+def scan_all(kind: str, fields: tuple[str, ...] | None = None) -> list[dict[str, Any]]:
+    """All rows of a table. fields limits the attributes returned (ProjectionExpression).
+
+    Projection shrinks the response only; DynamoDB still bills the scan by full item size.
+    """
     # shortcut: full scan, fine for a few hundred items or vendors, switch to a keyed query if a table grows past a few thousand rows.
     items: list[dict[str, Any]] = []
     kwargs: dict[str, Any] = {}
+    if fields:
+        names = {f"#f{i}": field for i, field in enumerate(fields)}
+        kwargs |= {"ProjectionExpression": ", ".join(names), "ExpressionAttributeNames": names}
     while True:
         page = table(kind).scan(**kwargs)
         items.extend(page["Items"])

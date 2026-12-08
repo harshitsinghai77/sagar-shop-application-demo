@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api } from '../api.js'
 import History from '../components/History.jsx'
 import { ChevronIcon, PhoneIcon, PlusIcon, StarIcon } from '../components/icons.jsx'
 import SchemaForm, { initialValues, toBody } from '../components/SchemaForm.jsx'
 import { Badge, Button, EmptyState, Notice, PageHeader, Segmented, Sheet, Spinner } from '../components/ui.jsx'
 import vendorSchema from '../forms/vendor.json'
+import { useVendors } from '../lib/store.js'
 
 function VendorForm({ vendor, onSaved }) {
   const [values, setValues] = useState(() => initialValues(vendorSchema, vendor))
@@ -82,16 +83,8 @@ function VendorSheet({ state, isOwner, onClose, onSaved }) {
 
 export default function Vendors({ me }) {
   const isOwner = me.role === 'owner'
-  const [vendors, setVendors] = useState(null)
-  const [error, setError] = useState('')
+  const { data: vendors, error, upsert } = useVendors()
   const [sheet, setSheet] = useState(null)
-
-  const load = useCallback(() => {
-    api('/vendors')
-      .then((data) => setVendors(data.vendors))
-      .catch((err) => setError(err.message))
-  }, [])
-  useEffect(load, [load])
 
   if (error) return <Notice>{error}</Notice>
   if (!vendors) return <Spinner />
@@ -144,9 +137,9 @@ export default function Vendors({ me }) {
         state={sheet}
         isOwner={isOwner}
         onClose={() => setSheet(null)}
-        onSaved={() => {
+        onSaved={(saved) => {
           setSheet(null)
-          load()
+          upsert(saved)
         }}
       />
     </>

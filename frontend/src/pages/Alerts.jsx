@@ -1,6 +1,5 @@
-import { useEffect, useState } from 'react'
-import { api } from '../api.js'
 import { EmptyState, Notice, PageHeader, Spinner } from '../components/ui.jsx'
+import { useItems } from '../lib/store.js'
 
 function Section({ title, subtitle, children }) {
   return (
@@ -14,13 +13,8 @@ function Section({ title, subtitle, children }) {
 
 /** EXP-1, EXP-2, EXP-3, STOCK-2. Live alerts need batches (M2) and stock levels (M4); rules come from the item master. */
 export default function Alerts() {
-  const [items, setItems] = useState(null)
-  const [error, setError] = useState('')
-  useEffect(() => {
-    api('/items')
-      .then((data) => setItems(data.items.filter((i) => i.active)))
-      .catch((err) => setError(err.message))
-  }, [])
+  const { data, error } = useItems()
+  const items = data && data.filter((i) => i.active)
 
   return (
     <>

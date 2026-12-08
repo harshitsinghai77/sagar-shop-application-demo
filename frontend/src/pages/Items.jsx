@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { api, ApiError } from '../api.js'
 import { normalize } from '../components/Combobox.jsx'
 import History from '../components/History.jsx'
@@ -7,6 +7,7 @@ import SchemaForm, { initialValues, toBody } from '../components/SchemaForm.jsx'
 import itemSchema from '../forms/item.json'
 import { Badge, Button, EmptyState, Notice, PageHeader, SearchInput, Segmented, Select, Sheet, Spinner } from '../components/ui.jsx'
 import { formatRupees, PACK_LABELS } from '../lib/format.js'
+import { useItems } from '../lib/store.js'
 
 function ItemForm({ item, items, categories, onSaved, onOpenItem }) {
   const [values, setValues] = useState(() => initialValues(itemSchema, item))
@@ -199,18 +200,10 @@ function ItemSheet({ state, items, categories, isOwner, onClose, onSaved, onOpen
 
 export default function Items({ me }) {
   const isOwner = me.role === 'owner'
-  const [items, setItems] = useState(null)
-  const [error, setError] = useState('')
+  const { data: items, error, upsert } = useItems()
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('active')
   const [sheet, setSheet] = useState(null)
-
-  const load = useCallback(() => {
-    api('/items')
-      .then((data) => setItems(data.items))
-      .catch((err) => setError(err.message))
-  }, [])
-  useEffect(load, [load])
 
   const categories = useMemo(() => [...new Set((items || []).map((i) => i.category))].sort(), [items])
   const visible = useMemo(() => {
@@ -281,9 +274,9 @@ export default function Items({ me }) {
         categories={categories}
         isOwner={isOwner}
         onClose={() => setSheet(null)}
-        onSaved={() => {
+        onSaved={(saved) => {
           setSheet(null)
-          load()
+          upsert(saved)
         }}
         onOpenItem={(id) => setSheet({ item: items.find((i) => i.id === id) })}
       />
