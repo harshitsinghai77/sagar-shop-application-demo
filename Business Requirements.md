@@ -144,7 +144,7 @@ There is no sign-up. The owner creates each account and shares the username and 
 - **NFR-1:** Works well on phones and on a desktop browser. Mobile-first layouts with large tap targets.
 - **NFR-2:** Simple enough for a user who knows WhatsApp. The most common task, a sale, takes few taps.
 - **NFR-3:** Hindi and English interface, with a toggle.
-- **NFR-4:** Cloud hosted, with automatic daily backups of the data.
+- **NFR-4:** Cloud hosted. Automatic daily backups are deferred for now (decision 8: no PITR, to avoid extra cost).
 - **NFR-5:** Secure password storage, HTTPS only, and sessions that expire.
 - **NFR-6:** Times are shown in IST.
 - **NFR-7:** Pages load quickly on a normal mobile connection.
@@ -162,6 +162,9 @@ Use this table to record decisions as they are made.
 | 5 | Customer returns are treated as wastage. |  | Default |
 | 6 | Customer credit is out of scope. |  | Owner |
 | 7 | Weather and festival analytics deferred to a later phase. |  | Default |
+| 8 | No DynamoDB point-in-time recovery (PITR) for now, to avoid extra cost. NFR-4 daily backups are deferred. | 2026-12-09 | Owner |
+| 9 | DynamoDB uses only the primary key (partition and sort key). No global secondary indexes, because each one bills extra writes and storage. | 2026-12-09 | Owner |
+| 10 | AWS region us-east-1 for lower cost. Can move later. | 2026-12-09 | Owner |
 |  |  |  |  |
 
 ## 8. Open questions
