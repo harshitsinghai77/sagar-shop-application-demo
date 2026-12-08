@@ -1,49 +1,43 @@
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect } from 'react'
 import { api } from '../api.js'
+import { createStore, useStore } from './state.js'
+
+const collections = []
 
 /**
  * Session cache for a list endpoint. Loads once, shared by every page, survives navigation.
  * After a save, upsert(record) puts the server's response in the cache instead of refetching.
  */
 function createCollection(path, key, sort) {
-  let state = { data: null, error: '' }
+  const store = createStore({ data: null, error: '' })
   let inFlight = null
-  const listeners = new Set()
-
-  const emit = (next) => {
-    state = { ...state, ...next }
-    listeners.forEach((listener) => listener())
-  }
 
   function load(force = false) {
-    if (inFlight || (state.data && !force)) return inFlight
+    if (inFlight || (store.get().data && !force)) return inFlight
     inFlight = api(path)
-      .then((body) => emit({ data: [...body[key]].sort(sort), error: '' }))
-      .catch((err) => emit({ error: err.message }))
+      .then((body) => store.set({ data: [...body[key]].sort(sort), error: '' }))
+      .catch((err) => store.set({ data: null, error: err.message }))
       .finally(() => (inFlight = null))
     return inFlight
   }
 
   function upsert(record) {
-    if (!state.data) return
-    emit({ data: [...state.data.filter((r) => r.id !== record.id), record].sort(sort) })
+    store.set((s) => (s.data ? { ...s, data: [...s.data.filter((r) => r.id !== record.id), record].sort(sort) } : s))
   }
 
-  const subscribe = (listener) => {
-    listeners.add(listener)
-    return () => listeners.delete(listener)
-  }
+  collections.push(() => store.set({ data: null, error: '' }))
 
-  function useCollection() {
-    const snapshot = useSyncExternalStore(subscribe, () => state)
+  return function useCollection() {
+    const snapshot = useStore(store)
     useEffect(() => {
       load()
-    }, [])
+    }, [snapshot.data])
     return { ...snapshot, upsert, reload: () => load(true) }
   }
-
-  return useCollection
 }
+
+/** Drop every cached list, e.g. when the signed-in role changes. Mounted pages reload on their own. */
+export const clearCollections = () => collections.forEach((clear) => clear())
 
 const byName = (a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' })
 

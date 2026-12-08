@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, devRole, setDevRole } from './api.js'
+import { api, devRoleStore } from './api.js'
 import { BellIcon, BoxIcon, ClockIcon, TruckIcon } from './components/icons.jsx'
 import { Segmented, Spinner } from './components/ui.jsx'
+import { useStore } from './lib/state.js'
+import { clearCollections } from './lib/store.js'
 import Activity from './pages/Activity.jsx'
 import Alerts from './pages/Alerts.jsx'
 import Items from './pages/Items.jsx'
@@ -48,13 +50,14 @@ export default function App() {
   const [me, setMe] = useState(null)
   const [error, setError] = useState('')
 
+  const devRole = useStore(devRoleStore)
   const loadMe = useCallback(() => {
     setError('')
     api('/me')
       .then(setMe)
       .catch((err) => setError(err.message))
   }, [])
-  useEffect(loadMe, [loadMe])
+  useEffect(loadMe, [loadMe, devRole])
 
   const current = PAGES.find((p) => p.id === pageId) || PAGES[0]
   const Page = current.component
@@ -84,10 +87,10 @@ export default function App() {
             Dev view as
             <Segmented
               options={[{ value: 'owner', label: 'Owner' }, { value: 'staff', label: 'Staff' }]}
-              value={devRole()}
+              value={devRole}
               onChange={(role) => {
-                setDevRole(role)
-                window.location.reload()
+                devRoleStore.set(role)
+                clearCollections()
               }}
             />
           </div>

@@ -1,4 +1,5 @@
 import { getAccessToken } from './auth.js'
+import { createStore } from './lib/state.js'
 
 export class ApiError extends Error {
   constructor(status, body) {
@@ -8,9 +9,8 @@ export class ApiError extends Error {
   }
 }
 
-// Local dev: sign-in is parked, the local server acts as this role.
-export const devRole = () => localStorage.getItem('gs.devRole') || 'owner'
-export const setDevRole = (role) => localStorage.setItem('gs.devRole', role)
+// Local dev: sign-in is parked, the local server acts as this role. In memory only.
+export const devRoleStore = createStore('owner')
 
 export async function api(path, { method = 'GET', body } = {}) {
   const token = import.meta.env.DEV ? null : await getAccessToken()
@@ -18,7 +18,7 @@ export async function api(path, { method = 'GET', body } = {}) {
     method,
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(import.meta.env.DEV ? { 'X-Dev-Role': devRole() } : {}),
+      ...(import.meta.env.DEV ? { 'X-Dev-Role': devRoleStore.get() } : {}),
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
