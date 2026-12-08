@@ -11,6 +11,9 @@ dist/
 cdk.out/
 .cdk.staging/
 
+# Repo-local caches and temp (npm, pip, jsii)
+.cache/
+
 # Secrets and local config
 .env
 .env.*
