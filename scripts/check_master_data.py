@@ -79,11 +79,9 @@ try:
     assert call("GET /api/audit", query={"date": "nope"})[0] == 400
     print("master data checks passed")
 finally:
-    table = db.table()
-    for entity_type, entity_id in created:
-        pk = "ITEM" if entity_type == "ITEM" else "VENDOR"
-        table.delete_item(Key={"pk": pk, "sk": entity_id})
-        for record in db.query_partition(db.audit_key(entity_type, entity_id)):
-            table.delete_item(Key={"pk": record["pk"], "sk": record["sk"]})
-            table.delete_item(Key={"pk": db.audit_day_key(record["at"]), "sk": record["sk"]})
+    for kind, entity_id in created:
+        db.table(kind).delete_item(Key={"id": entity_id})
+        for record in db.history(kind, entity_id):
+            db.table("AUDIT").delete_item(Key={"pk": f"{kind}#{entity_id}", "sk": record["sk"]})
+            db.table("AUDIT").delete_item(Key={"pk": f"DAY#{db.ist_date(record['at'])}", "sk": record["sk"]})
     print(f"cleaned up {len(created)} test entries")

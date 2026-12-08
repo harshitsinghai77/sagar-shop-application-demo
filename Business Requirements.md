@@ -163,7 +163,7 @@ Use this table to record decisions as they are made.
 | 6 | Customer credit is out of scope. |  | Owner |
 | 7 | Weather and festival analytics deferred to a later phase. |  | Default |
 | 8 | No DynamoDB point-in-time recovery (PITR) for now, to avoid extra cost. NFR-4 daily backups are deferred. | 2026-12-09 | Owner |
-| 9 | DynamoDB uses only the primary key (partition and sort key). No global secondary indexes, because each one bills extra writes and storage. | 2026-12-09 | Owner |
+| 9 | DynamoDB uses one table per entity plus an append-only audit table, each with only a primary key. No global secondary indexes, because each one bills extra writes and storage. | 2026-12-09 | Owner |
 | 10 | AWS region us-east-1 for lower cost. Can move later. | 2026-12-09 | Owner |
 |  |  |  |  |
 
