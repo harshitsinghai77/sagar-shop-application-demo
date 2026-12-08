@@ -6,15 +6,18 @@ same handler runs locally and on Lambda. Run with:
 """
 
 import logging
+from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
-from backend.app import lambda_handler
+from backend.app import json_response, lambda_handler
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
+MAX_BODY_BYTES = 1024 * 1024
+# shortcut: one thread per connection with a socket timeout, fine for one developer, upgrade to a bounded worker pool if load tests ever run against it.
 
 
 def build_event(method: str, raw_path: str, headers: dict[str, str], body: str) -> dict[str, Any]:
@@ -32,12 +35,28 @@ def build_event(method: str, raw_path: str, headers: dict[str, str], body: str) 
 
 
 class LocalRequestHandler(BaseHTTPRequestHandler):
+    timeout = 10
+
     def _dispatch(self) -> None:
-        length = int(self.headers.get("content-length", "0"))
-        body = self.rfile.read(length).decode("utf-8") if length else ""
+        try:
+            length = int(self.headers.get("content-length") or 0)
+        except ValueError:
+            self._send(json_response(HTTPStatus.BAD_REQUEST, {"error": "invalid content-length"}))
+            return
+        if not 0 <= length <= MAX_BODY_BYTES:
+            self._send(json_response(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": "body too large"}))
+            return
+        raw = self.rfile.read(length) if length else b""
+        try:
+            body = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            self._send(json_response(HTTPStatus.BAD_REQUEST, {"error": "body must be utf-8"}))
+            return
         event = build_event(self.command, self.path, dict(self.headers), body)
-        result = lambda_handler(event, None)
-        payload = str(result.get("body", "")).encode("utf-8")
+        self._send(lambda_handler(event, None))
+
+    def _send(self, result: dict[str, Any]) -> None:
+        payload = (result.get("body") or "").encode("utf-8")
         self.send_response(int(result["statusCode"]))
         for name, value in result.get("headers", {}).items():
             self.send_header(name, value)
