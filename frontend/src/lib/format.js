@@ -17,4 +17,27 @@ export const formatDateTime = (iso) => dateTime.format(new Date(iso))
 
 export const todayIST = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
 
+const IST_OFFSET_MS = (5 * 60 + 30) * 60 * 1000
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/** IST wall-clock date ("YYYY-MM-DD") and time ("HH:MM") to a UTC ISO string for the API. Null when invalid. */
+export function istToUtcIso(date, time) {
+  const ms = Date.parse(`${date}T${time}:00Z`)
+  return Number.isNaN(ms) ? null : new Date(ms - IST_OFFSET_MS).toISOString()
+}
+
+/** A UTC ISO string as IST { date, time }. */
+export function utcIsoToIst(iso) {
+  const shifted = new Date(Date.parse(iso) + IST_OFFSET_MS).toISOString()
+  return { date: shifted.slice(0, 10), time: shifted.slice(11, 16) }
+}
+
+/** Adds days to an IST date string. Used for expiry = arrival date + shelf life. */
+export const addDays = (date, days) => new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10)
+
+/** "2026-12-09" -> "9 Dec 2026". */
+const day = new Intl.DateTimeFormat('en-IN', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' })
+export const formatDay = (date) => day.format(new Date(`${date}T00:00:00Z`))
+
+export const PAYMENT_LABELS = { on_delivery: 'Pay on delivery', credit: 'Credit', paid: 'Paid', unpaid: 'Unpaid' }
 export const PACK_LABELS = { '250g': '250 g', '500g': '500 g', '1kg': '1 kg', '2kg': '2 kg', '5kg': '5 kg', piece: 'Piece' }

@@ -56,6 +56,12 @@ export const StarIcon = (p) => (
     <path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z" />
   </Icon>
 )
+export const InboxIcon = (p) => (
+  <Icon {...p}>
+    <path d="M3 13h5l1.5 2.5h5L16 13h5" />
+    <path d="M5.5 5h13L21 13v6H3v-6l2.5-8Z" />
+  </Icon>
+)
 export const BellIcon = (p) => (
   <Icon {...p}>
     <path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15L6 16Z" />
