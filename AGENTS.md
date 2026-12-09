@@ -10,6 +10,8 @@ Progress: `progress.md`.
 
 ## Decisions in force
 
+- Stage: POC for client feedback. Build the core flow of each feature and nothing extra. Keep the UI polished, because it has to impress the client.
+
 - AWS region: `us-east-1` (N. Virginia), for lower cost. Moving regions later means recreating the Cognito user pool and migrating DynamoDB data.
 - AWS profile for local scripts: `personal-dev`. Create the client from a session: `boto3.Session(profile_name="personal-dev").client(...)`.
 - Environment: one environment, treated as production.
