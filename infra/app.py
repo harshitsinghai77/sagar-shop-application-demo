@@ -45,6 +45,19 @@ class ShopStack(cdk.Stack):
 
         items_table = entity_table("ItemsTable", "items")
         vendors_table = entity_table("VendorsTable", "vendors")
+        purchases_table = entity_table("PurchasesTable", "purchases")
+        # Batches: one row per purchase line. pk = item and pack size, sk = arrival time and batch id,
+        # so a query on pk returns oldest first (SELL-5) without an index.
+        batches_table = dynamodb.TableV2(
+            self,
+            "BatchesTable",
+            table_name=f"{TABLE_PREFIX}-batches",
+            partition_key=dynamodb.Attribute(name="pk", type=dynamodb.AttributeType.STRING),
+            sort_key=dynamodb.Attribute(name="sk", type=dynamodb.AttributeType.STRING),
+            billing=dynamodb.Billing.on_demand(),
+            deletion_protection=True,
+            removal_policy=cdk.RemovalPolicy.RETAIN,
+        )
         audit_table = dynamodb.TableV2(
             self,
             "AuditTable",
@@ -99,11 +112,13 @@ class ShopStack(cdk.Stack):
             environment={
                 "ITEMS_TABLE": items_table.table_name,
                 "VENDORS_TABLE": vendors_table.table_name,
+                "PURCHASES_TABLE": purchases_table.table_name,
+                "BATCHES_TABLE": batches_table.table_name,
                 "AUDIT_TABLE": audit_table.table_name,
             },
         )
-        # Items and vendors: no DeleteItem, UpdateItem or BatchWriteItem. Nothing is hard-deleted,
-        # and batch writes would skip the audit transaction (AUD-1, AUD-2).
+        # Items, vendors and buys: no DeleteItem, and no BatchWriteItem, which would skip the audit
+        # transaction (AUD-1, AUD-2). Nothing is hard-deleted.
         function.add_to_role_policy(
             iam.PolicyStatement(
                 actions=[
@@ -112,7 +127,21 @@ class ShopStack(cdk.Stack):
                     "dynamodb:Scan",
                     "dynamodb:ConditionCheckItem",
                 ],
-                resources=[items_table.table_arn, vendors_table.table_arn],
+                resources=[items_table.table_arn, vendors_table.table_arn, purchases_table.table_arn],
+            )
+        )
+        # Batches change stock (UpdateItem) and are soft-deleted with their buy, never removed.
+        function.add_to_role_policy(
+            iam.PolicyStatement(
+                actions=[
+                    "dynamodb:GetItem",
+                    "dynamodb:PutItem",
+                    "dynamodb:UpdateItem",
+                    "dynamodb:Query",
+                    "dynamodb:Scan",
+                    "dynamodb:ConditionCheckItem",
+                ],
+                resources=[batches_table.table_arn],
             )
         )
         # Audit is append-only for the API: no UpdateItem or DeleteItem (AUD-2).
@@ -198,6 +227,8 @@ class ShopStack(cdk.Stack):
         for name, value in {
             "ItemsTableName": items_table.table_name,
             "VendorsTableName": vendors_table.table_name,
+            "PurchasesTableName": purchases_table.table_name,
+            "BatchesTableName": batches_table.table_name,
             "AuditTableName": audit_table.table_name,
             "UserPoolId": user_pool.user_pool_id,
             "UserPoolClientId": client.user_pool_client_id,
