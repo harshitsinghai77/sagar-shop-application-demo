@@ -46,18 +46,9 @@ class ShopStack(cdk.Stack):
         items_table = entity_table("ItemsTable", "items")
         vendors_table = entity_table("VendorsTable", "vendors")
         purchases_table = entity_table("PurchasesTable", "purchases")
-        # Batches: one row per purchase line. pk = item and pack size, sk = arrival time and batch id,
-        # so a query on pk returns oldest first (SELL-5) without an index.
-        batches_table = dynamodb.TableV2(
-            self,
-            "BatchesTable",
-            table_name=f"{TABLE_PREFIX}-batches",
-            partition_key=dynamodb.Attribute(name="pk", type=dynamodb.AttributeType.STRING),
-            sort_key=dynamodb.Attribute(name="sk", type=dynamodb.AttributeType.STRING),
-            billing=dynamodb.Billing.on_demand(),
-            deletion_protection=True,
-            removal_policy=cdk.RemovalPolicy.RETAIN,
-        )
+        # Batches: one row per purchase line, keyed by id like every entity table. Finding one
+        # item and pack size's stock is a scan with a filter (see backend/purchases.py).
+        batches_table = entity_table("BatchesTable", "batches")
         audit_table = dynamodb.TableV2(
             self,
             "AuditTable",
@@ -137,7 +128,6 @@ class ShopStack(cdk.Stack):
                     "dynamodb:GetItem",
                     "dynamodb:PutItem",
                     "dynamodb:UpdateItem",
-                    "dynamodb:Query",
                     "dynamodb:Scan",
                     "dynamodb:ConditionCheckItem",
                 ],
