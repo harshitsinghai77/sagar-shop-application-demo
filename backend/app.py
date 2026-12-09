@@ -6,14 +6,14 @@ from datetime import date
 from http import HTTPStatus
 from typing import Any
 
-from backend import db, items, vendors
-from backend.web import ApiError, Event, Response, current_user, json_response, path_param
+from backend import db, items, purchases, vendors
+from backend.web import ApiError, Event, Response, User, current_user, json_response, path_param
 
 logging.getLogger().setLevel(logging.INFO)
 logger = logging.getLogger(__name__)
 
 Handler = Callable[[Event], Response]
-AUDITED_ENTITIES = {"item": items.ENTITY, "vendor": vendors.ENTITY}
+AUDITED_ENTITIES = {"item": items.ENTITY, "vendor": vendors.ENTITY, "purchase": purchases.ENTITY}
 
 
 def health(event: Event) -> Response:
@@ -28,24 +28,30 @@ def me(event: Event) -> Response:
     )
 
 
+def _for_user(user: User, records: list[dict]) -> list[dict]:
+    """Buy audit records hold cost fields in old and new, so staff get them with costs removed."""
+    return [purchases.for_user(user, r) if r["entity_type"] == purchases.ENTITY else r for r in records]
+
+
 def entity_history(event: Event) -> Response:
     """AUD-3: history of one entry. Owner and staff can read it."""
-    current_user(event)
+    user = current_user(event)
     entity_type = AUDITED_ENTITIES.get(path_param(event, "kind"))
     if entity_type is None:
         raise ApiError(HTTPStatus.NOT_FOUND, "unknown entry type")
-    return json_response(HTTPStatus.OK, {"history": db.history(entity_type, path_param(event, "id"))})
+    records = db.history(entity_type, path_param(event, "id"))
+    return json_response(HTTPStatus.OK, {"history": _for_user(user, records)})
 
 
 def audit_log(event: Event) -> Response:
     """AUD-3: global audit view, one IST day at a time. Owner and staff can read it."""
-    current_user(event)
+    user = current_user(event)
     day = (event.get("queryStringParameters") or {}).get("date") or db.ist_date(db.now_iso())
     try:
         day = date.fromisoformat(day).isoformat()
     except ValueError:
         raise ApiError(HTTPStatus.BAD_REQUEST, "date must be YYYY-MM-DD") from None
-    return json_response(HTTPStatus.OK, {"date": day, "records": db.audit_log(day)})
+    return json_response(HTTPStatus.OK, {"date": day, "records": _for_user(user, db.audit_log(day))})
 
 
 ROUTES: dict[str, Handler] = {
@@ -58,6 +64,12 @@ ROUTES: dict[str, Handler] = {
     "GET /api/vendors": vendors.list_vendors,
     "POST /api/vendors": vendors.create_vendor,
     "PUT /api/vendors/{id}": vendors.update_vendor,
+    "POST /api/purchases": purchases.create_purchase,
+    "GET /api/purchases": purchases.list_purchases,
+    "GET /api/purchases/{id}": purchases.get_purchase,
+    "PUT /api/purchases/{id}": purchases.update_purchase,
+    "DELETE /api/purchases/{id}": purchases.delete_purchase,
+    "GET /api/batches": purchases.list_batches,
     "GET /api/history/{kind}/{id}": entity_history,
     "GET /api/audit": audit_log,
 }

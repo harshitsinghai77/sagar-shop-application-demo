@@ -13,13 +13,23 @@ from typing import Any
 
 import boto3
 from boto3.dynamodb.conditions import Key
+from botocore.config import Config
 from botocore.exceptions import ClientError
 
 from backend.web import CONFLICT_MESSAGE, ApiError
 
 logger = logging.getLogger(__name__)
 
-TABLE_ENV = {"ITEM": "ITEMS_TABLE", "VENDOR": "VENDORS_TABLE", "AUDIT": "AUDIT_TABLE"}
+# Short timeouts: botocore's defaults (60 s read, 5 attempts) let one stalled call hang for minutes.
+# The Lambda timeout is 10 s, so the client gives up inside that budget and the request gets a clean error.
+DYNAMO_CONFIG = Config(connect_timeout=2, read_timeout=4, retries={"max_attempts": 2, "mode": "standard"})
+TABLE_ENV = {
+    "ITEM": "ITEMS_TABLE",
+    "VENDOR": "VENDORS_TABLE",
+    "PURCHASE": "PURCHASES_TABLE",
+    "BATCH": "BATCHES_TABLE",
+    "AUDIT": "AUDIT_TABLE",
+}
 IST = timezone(timedelta(hours=5, minutes=30))  # India has no DST, so a fixed offset is exact.
 
 _resource = None
@@ -28,7 +38,7 @@ _resource = None
 def _dynamodb() -> Any:
     global _resource
     if _resource is None:
-        _resource = boto3.resource("dynamodb")
+        _resource = boto3.resource("dynamodb", config=DYNAMO_CONFIG)
     return _resource
 
 
@@ -48,8 +58,9 @@ def ist_date(iso_utc: str) -> str:
     return datetime.fromisoformat(iso_utc).astimezone(IST).date().isoformat()
 
 
-def scan_all(kind: str, fields: tuple[str, ...] | None = None) -> list[dict[str, Any]]:
+def scan_all(kind: str, fields: tuple[str, ...] | None = None, condition: Any | None = None) -> list[dict[str, Any]]:
     """All rows of a table. fields limits the attributes returned (ProjectionExpression).
+    condition is a boto3 filter applied after the read (FilterExpression).
 
     Projection shrinks the response only; DynamoDB still bills the scan by full item size.
     """
@@ -59,6 +70,8 @@ def scan_all(kind: str, fields: tuple[str, ...] | None = None) -> list[dict[str,
     if fields:
         names = {f"#f{i}": field for i, field in enumerate(fields)}
         kwargs |= {"ProjectionExpression": ", ".join(names), "ExpressionAttributeNames": names}
+    if condition is not None:
+        kwargs["FilterExpression"] = condition
     while True:
         page = table(kind).scan(**kwargs)
         items.extend(page["Items"])
@@ -94,11 +107,13 @@ def save_with_audit(
     actor: str,
     action: str,
     extra: list[dict[str, Any]] | None = None,
+    extra_conflict: str | None = None,
 ) -> dict[str, Any]:
     """Write item (create when old is None, else update guarded by version) plus its audit records.
 
     extra adds more low-level TransactItems to the same transaction (e.g. a stock change or a
     ConditionCheck). DynamoDB allows at most 100 items per transaction; this uses 3 plus extra.
+    extra_conflict replaces the generic 409 message when an extra item's condition fails.
     """
     at = now_iso()
     item = {**item, "version": int(old["version"]) + 1 if old else 1, "updated_at": at, "updated_by": actor}
@@ -137,11 +152,16 @@ def save_with_audit(
     except ClientError as error:
         if error.response["Error"]["Code"] != "TransactionCanceledException":
             raise
-        reasons = {reason.get("Code") for reason in error.response.get("CancellationReasons", [])}
-        if reasons & {"ConditionalCheckFailed", "TransactionConflict"}:
+        codes = [reason.get("Code") for reason in error.response.get("CancellationReasons", [])]
+        conflicts = {"ConditionalCheckFailed", "TransactionConflict"}
+        # Cancellation reasons follow TransactItems order: entity, two audit records, then extra.
+        if extra_conflict and set(codes[3:]) & conflicts and not set(codes[:1]) & conflicts:
+            logger.info("Extra condition failed on %s %s", kind, item["id"])
+            raise ApiError(HTTPStatus.CONFLICT, extra_conflict) from None
+        if set(codes) & conflicts:
             logger.info("Write conflict on %s %s", kind, item["id"])
             raise ApiError(HTTPStatus.CONFLICT, CONFLICT_MESSAGE) from None
-        logger.error("Transaction cancelled on %s %s: %s", kind, item["id"], sorted(map(str, reasons)))
+        logger.error("Transaction cancelled on %s %s: %s", kind, item["id"], sorted(map(str, codes)))
         raise
     logger.info("%s %s %s by %s", action, kind, item["id"], actor)
     return item
