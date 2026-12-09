@@ -100,11 +100,21 @@ class ShopStack(cdk.Stack):
                 "ITEMS_TABLE": items_table.table_name,
                 "VENDORS_TABLE": vendors_table.table_name,
                 "AUDIT_TABLE": audit_table.table_name,
-                "USER_POOL_ID": user_pool.user_pool_id,
             },
         )
-        items_table.grant_read_write_data(function)
-        vendors_table.grant_read_write_data(function)
+        # Items and vendors: no DeleteItem, UpdateItem or BatchWriteItem. Nothing is hard-deleted,
+        # and batch writes would skip the audit transaction (AUD-1, AUD-2).
+        function.add_to_role_policy(
+            iam.PolicyStatement(
+                actions=[
+                    "dynamodb:GetItem",
+                    "dynamodb:PutItem",
+                    "dynamodb:Scan",
+                    "dynamodb:ConditionCheckItem",
+                ],
+                resources=[items_table.table_arn, vendors_table.table_arn],
+            )
+        )
         # Audit is append-only for the API: no UpdateItem or DeleteItem (AUD-2).
         function.add_to_role_policy(
             iam.PolicyStatement(
@@ -146,6 +156,20 @@ class ShopStack(cdk.Stack):
             removal_policy=cdk.RemovalPolicy.RETAIN,
         )
         api_domain = f"{http_api.api_id}.execute-api.{self.region}.amazonaws.com"
+        # SPA fallback: extensionless paths (client-side routes) get index.html. /api/* does not
+        # use this, so API errors reach the browser unchanged.
+        spa_fallback = cloudfront.Function(
+            self,
+            "SpaFallback",
+            runtime=cloudfront.FunctionRuntime.JS_2_0,
+            code=cloudfront.FunctionCode.from_inline(
+                "function handler(event) {\n"
+                "  var request = event.request;\n"
+                "  if (request.uri.split('/').pop().indexOf('.') === -1) request.uri = '/index.html';\n"
+                "  return request;\n"
+                "}\n"
+            ),
+        )
         distribution = cloudfront.Distribution(
             self,
             "Site",
@@ -154,6 +178,11 @@ class ShopStack(cdk.Stack):
             default_behavior=cloudfront.BehaviorOptions(
                 origin=origins.S3BucketOrigin.with_origin_access_control(site_bucket),
                 viewer_protocol_policy=cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+                function_associations=[
+                    cloudfront.FunctionAssociation(
+                        function=spa_fallback, event_type=cloudfront.FunctionEventType.VIEWER_REQUEST
+                    )
+                ],
             ),
             additional_behaviors={
                 "/api/*": cloudfront.BehaviorOptions(
@@ -164,9 +193,6 @@ class ShopStack(cdk.Stack):
                     origin_request_policy=cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
                 )
             },
-            error_responses=[
-                cloudfront.ErrorResponse(http_status=403, response_http_status=200, response_page_path="/index.html")
-            ],
         )
 
         for name, value in {
