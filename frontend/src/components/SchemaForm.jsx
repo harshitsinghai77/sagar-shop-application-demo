@@ -108,7 +108,7 @@ function FieldInput({ field, value, onChange, error, errors, lookup, autoFocus }
     case 'boolean':
       return (
         <div className="col-span-6">
-          <Toggle label={field.label} description={field.hint} checked={value} onChange={onChange} />
+          <Toggle name={field.key} label={field.label} description={field.hint} checked={value} onChange={onChange} />
         </div>
       )
     case 'prices':
@@ -121,11 +121,13 @@ function FieldInput({ field, value, onChange, error, errors, lookup, autoFocus }
                 <div className="relative flex-1">
                   <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-zinc-400">₹</span>
                   <Input
+                    name={`${field.key}.${option.value}`}
                     value={value[option.value]}
                     onChange={(e) => onChange({ ...value, [option.value]: e.target.value })}
                     inputMode="decimal"
                     placeholder="—"
                     className="pl-7"
+                    aria-invalid={!!errors[`${field.key}.${option.value}`] || undefined}
                     aria-label={`${field.label}: ${option.label}`}
                   />
                 </div>
@@ -137,11 +139,12 @@ function FieldInput({ field, value, onChange, error, errors, lookup, autoFocus }
         </div>
       )
     default: {
-      const common = { value, onChange: (e) => onChange(e.target.value), placeholder: field.placeholder, autoFocus }
+      const common = { name: field.key, value, onChange: (e) => onChange(e.target.value), placeholder: field.placeholder, autoFocus, 'aria-invalid': !!error || undefined }
       let control
       if (field.type === 'lookup')
         control = (
           <Combobox
+            name={field.key}
             value={value}
             onChange={onChange}
             options={lookup?.options || []}
@@ -149,7 +152,7 @@ function FieldInput({ field, value, onChange, error, errors, lookup, autoFocus }
             createLabel={lookup?.createLabel}
             placeholder={field.placeholder}
             autoFocus={autoFocus}
-            invalid={!!error}
+            invalid={!!error || !!lookup?.invalid}
           />
         )
       else if (field.type === 'textarea') control = <Textarea rows={2} {...common} />

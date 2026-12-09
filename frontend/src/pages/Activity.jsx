@@ -22,7 +22,7 @@ export default function Activity() {
 
   return (
     <>
-      <PageHeader title="Activity" subtitle="Every change, who made it and when" action={<Input type="date" value={day} max={todayIST()} onChange={(e) => e.target.value && setDay(e.target.value)} className="w-40" aria-label="Day" />} />
+      <PageHeader title="Activity" subtitle="Every change, who made it and when" action={<Input type="date" name="day" value={day} max={todayIST()} onChange={(e) => e.target.value && setDay(e.target.value)} className="w-40" aria-label="Day" />} />
       {error ? (
         <Notice>{error}</Notice>
       ) : !records ? (

@@ -53,6 +53,8 @@ export function SearchInput({ value, onChange, placeholder = 'Search' }) {
       <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-zinc-400" />
       <input
         type="search"
+        name="search"
+        aria-label={placeholder}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
@@ -62,14 +64,14 @@ export function SearchInput({ value, onChange, placeholder = 'Search' }) {
   )
 }
 
-export function Toggle({ checked, onChange, label, description }) {
+export function Toggle({ checked, onChange, label, description, name }) {
   return (
     <label className="flex cursor-pointer items-center justify-between gap-4 py-1">
       <span>
         <span className="block text-sm font-medium text-zinc-800">{label}</span>
         {description && <span className="block text-xs text-zinc-500">{description}</span>}
       </span>
-      <input type="checkbox" className="peer sr-only" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <input type="checkbox" name={name} className="peer sr-only" checked={checked} onChange={(e) => onChange(e.target.checked)} />
       <span className="relative h-6 w-11 shrink-0 rounded-full bg-zinc-200 transition-colors peer-checked:bg-zinc-900 peer-focus-visible:outline-2 peer-focus-visible:outline-amber-500 after:absolute after:top-0.5 after:left-0.5 after:size-5 after:rounded-full after:bg-white after:shadow after:transition-transform peer-checked:after:translate-x-5" />
     </label>
   )
@@ -128,7 +130,7 @@ export function Segmented({ options, value, onChange }) {
           key={option.value}
           type="button"
           onClick={() => onChange(option.value)}
-          className={`h-8 rounded-md px-3 text-sm font-medium transition ${value === option.value ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-500 hover:text-zinc-800'}`}
+          className={`h-10 rounded-md px-3 text-sm font-medium transition ${value === option.value ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-600 hover:text-zinc-900'}`}
         >
           {option.label}
         </button>

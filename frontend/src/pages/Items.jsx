@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, ApiError } from '../api.js'
 import { normalize } from '../components/Combobox.jsx'
 import History from '../components/History.jsx'
@@ -21,15 +21,16 @@ function ItemForm({ item, items, categories, onSaved, onOpenItem }) {
   const duplicate = values.name.trim() && others.find((i) => normalize(i.name) === normalize(values.name))
   const lookups = {
     name: {
-      options: others.map((i) => ({ value: i.id, label: i.name, hint: i.active ? i.category : `${i.category} ? inactive` })),
+      options: others.map((i) => ({ value: i.id, label: i.name, hint: i.active ? i.category : `${i.category} · inactive` })),
       onSelect: (option) => onOpenItem(option.value),
-      createLabel: item ? undefined : (text) => `Add ?${text}? as a new item`,
+      createLabel: item ? undefined : (text) => `Add "${text}" as a new item`,
+      invalid: !!duplicate,
       note: duplicate && (
-        <span className="mt-1.5 flex items-center gap-2 text-sm text-red-600">
+        <span className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-red-600">
           {duplicate.name} already exists.
-          <button type="button" className="font-medium underline" onClick={() => onOpenItem(duplicate.id)}>
+          <Button type="button" size="sm" variant="secondary" onClick={() => onOpenItem(duplicate.id)}>
             Open it
-          </button>
+          </Button>
         </span>
       ),
     },
@@ -94,8 +95,8 @@ function ItemForm({ item, items, categories, onSaved, onOpenItem }) {
               </li>
             ))}
           </ul>
-          <Button type="button" size="sm" variant="ghost" className="mt-2 -ml-3" onClick={() => save(true)} disabled={busy}>
-            No, add “{values.name}” as a new item
+          <Button type="button" size="sm" variant="secondary" className="mt-2" onClick={() => save(true)} disabled={busy}>
+            No, add "{values.name}" as a new item
           </Button>
         </Notice>
       )}
@@ -115,7 +116,7 @@ function ItemForm({ item, items, categories, onSaved, onOpenItem }) {
           <p className="text-sm font-medium text-zinc-700">Duplicate of another item?</p>
           <p className="mb-2 text-xs text-zinc-500">Merging retires this item and points it to the one you pick. History is kept.</p>
           <div className="flex gap-2">
-            <Select value={mergeInto} onChange={(e) => setMergeInto(e.target.value)} aria-label="Merge into">
+            <Select name="merge_into" value={mergeInto} onChange={(e) => setMergeInto(e.target.value)} aria-label="Merge into">
               <option value="">Choose item…</option>
               {mergeTargets.map((i) => (
                 <option key={i.id} value={i.id}>
@@ -198,13 +199,33 @@ function ItemSheet({ state, items, categories, isOwner, onClose, onSaved, onOpen
   )
 }
 
+/** `#/items/<id>` opens that item's sheet. Alerts links use this. */
+const readHashItemId = () => window.location.hash.match(/^#\/items\/([^/]+)/)?.[1] ?? null
+
 export default function Items({ me }) {
   const isOwner = me.role === 'owner'
   const { data: items, error, upsert } = useItems()
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('active')
   const [sheet, setSheet] = useState(null)
+  const [hashId, setHashId] = useState(readHashItemId)
+  const openedFor = useRef(null)
 
+  useEffect(() => {
+    const onHash = () => setHashId(readHashItemId())
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [])
+
+  // Opens the item from #/items/<id> once. The ref stops a re-render after saving from reopening it.
+  useEffect(() => {
+    if (!hashId) openedFor.current = null
+    const item = items?.find((i) => i.id === hashId)
+    if (item && openedFor.current !== hashId) {
+      openedFor.current = hashId
+      setSheet({ item })
+    }
+  }, [hashId, items])
   const categories = useMemo(() => [...new Set((items || []).map((i) => i.category))].sort(), [items])
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -257,9 +278,14 @@ export default function Items({ me }) {
                     <p className="truncate font-medium">{item.name}</p>
                     {!item.active && <Badge>{item.merged_into ? 'Merged' : 'Inactive'}</Badge>}
                   </div>
-                  <p className="mt-0.5 truncate text-sm text-zinc-500">
-                    {item.category} · {item.pack_sizes.map((p) => `${PACK_LABELS[p.size]} ${formatRupees(p.price_paise)}`).join(' · ')}
-                  </p>
+                  <p className="mt-0.5 text-xs text-zinc-500">{item.category}</p>
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {item.pack_sizes.map((p) => (
+                      <span key={p.size} className="rounded-md bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-800">
+                        {PACK_LABELS[p.size]} {formatRupees(p.price_paise)}
+                      </span>
+                    ))}
+                  </div>
                 </div>
                 <ChevronIcon className="size-4 shrink-0 text-zinc-300" />
               </button>

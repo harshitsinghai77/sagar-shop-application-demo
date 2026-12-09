@@ -1,16 +1,25 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api.js'
-import { formatDateTime } from '../lib/format.js'
+import itemSchema from '../forms/item.json'
+import vendorSchema from '../forms/vendor.json'
+import { formatDateTime, formatRupees, PACK_LABELS } from '../lib/format.js'
 import { Spinner } from './ui.jsx'
 
 const ACTION_LABELS = { create: 'Created', update: 'Edited', activate: 'Reactivated', deactivate: 'Deactivated', merge: 'Merged' }
-const HIDDEN = new Set(['version', 'updated_at', 'updated_by', 'created_at', 'created_by', 'id'])
+const HIDDEN = new Set(['version', 'updated_at', 'updated_by', 'created_at', 'created_by', 'id', 'merged_into'])
+const SCHEMAS = { ITEM: itemSchema, VENDOR: vendorSchema }
+const EXTRA_LABELS = { merged_into_name: 'Merged into' }
 
-function show(value) {
+/** Field labels from the form definitions, so history reads like the form. */
+function labelFor(entityType, key) {
+  return SCHEMAS[entityType]?.fields.find((f) => f.key === key)?.label ?? EXTRA_LABELS[key] ?? key.replaceAll('_', ' ')
+}
+
+function show(key, value) {
   if (value === true) return 'Yes'
   if (value === false) return 'No'
   if (value === null || value === undefined || value === '') return '—'
-  if (Array.isArray(value)) return value.map((v) => (typeof v === 'object' ? `${v.size} ₹${v.price_paise / 100}` : v)).join(', ')
+  if (key === 'pack_sizes') return value.map((p) => `${PACK_LABELS[p.size]} ${formatRupees(p.price_paise)}`).join(', ')
   return String(value)
 }
 
@@ -18,7 +27,7 @@ export function changes(record) {
   if (!record.old) return []
   return Object.keys({ ...record.old, ...record.new })
     .filter((key) => !HIDDEN.has(key) && JSON.stringify(record.old[key]) !== JSON.stringify(record.new[key]))
-    .map((key) => ({ key: key.replaceAll('_', ' ').replace(' paise', ''), from: show(record.old[key]), to: show(record.new[key]) }))
+    .map((key) => ({ key, label: labelFor(record.entity_type, key), from: show(key, record.old[key]), to: show(key, record.new[key]) }))
 }
 
 export function ChangeList({ record }) {
@@ -28,7 +37,7 @@ export function ChangeList({ record }) {
     <ul className="mt-1.5 space-y-0.5 text-xs text-zinc-600">
       {list.map((change) => (
         <li key={change.key}>
-          <span className="text-zinc-500">{change.key}:</span> <span className="line-through decoration-zinc-300">{change.from}</span> → <span className="text-zinc-900">{change.to}</span>
+          <span className="text-zinc-500">{change.label}:</span> <span className="line-through decoration-zinc-300">{change.from}</span> → <span className="text-zinc-900">{change.to}</span>
         </li>
       ))}
     </ul>
