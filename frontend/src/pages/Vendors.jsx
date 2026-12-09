@@ -65,7 +65,7 @@ function VendorSheet({ state, isOwner, onClose, onSaved }) {
         <History kind="vendor" id={vendor.id} />
       ) : isOwner ? (
         <VendorForm key={vendor?.id || 'new'} vendor={vendor} onSaved={onSaved} />
-      ) : (
+      ) : vendor ? (
         <dl className="space-y-3 text-sm">
           <div>
             <dt className="text-zinc-500">Phone</dt>
@@ -76,7 +76,7 @@ function VendorSheet({ state, isOwner, onClose, onSaved }) {
             <dd>{vendor.notes || '—'}</dd>
           </div>
         </dl>
-      )}
+      ) : null}
     </Sheet>
   )
 }

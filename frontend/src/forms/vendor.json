@@ -5,9 +5,9 @@
     { "id": "status", "edit_only": true }
   ],
   "fields": [
-    { "key": "name", "label": "Vendor name", "type": "text", "required": true, "max_length": 60, "placeholder": "Shree Mithai Wholesale", "section": "main" },
-    { "key": "phone", "label": "Phone", "hint": "Optional", "type": "phone", "placeholder": "+91 98765 43210", "section": "main" },
-    { "key": "notes", "label": "Notes", "hint": "Optional", "type": "textarea", "max_length": 300, "placeholder": "Delivers before 9 am", "section": "main" },
+    { "key": "name", "label": "Vendor name", "type": "text", "required": true, "max_length": 60, "placeholder": "e.g. Shree Mithai Wholesale", "section": "main" },
+    { "key": "phone", "label": "Phone", "hint": "Optional", "type": "phone", "placeholder": "e.g. +91 98765 43210", "section": "main" },
+    { "key": "notes", "label": "Notes", "hint": "Optional", "type": "textarea", "max_length": 300, "placeholder": "e.g. Delivers before 9 am", "section": "main" },
     { "key": "is_main", "label": "Main vendor", "hint": "Shown first. Others are fallbacks.", "type": "boolean", "default": false, "section": "main" },
     { "key": "active", "label": "Active", "hint": "Inactive vendors can't be picked for new buys.", "type": "boolean", "default": true, "section": "status" }
   ]

@@ -41,15 +41,16 @@ export function rankOptions(options, query, limit = 8) {
  * options: [{ value, label, hint }]. onSelect(option) runs when a listed option is picked.
  * createLabel(text) adds a final "create new" row; picking it keeps the typed text.
  */
-export default function Combobox({ value, onChange, options, onSelect, createLabel, placeholder, autoFocus, className = '', invalid }) {
+export default function Combobox({ value, onChange, options, onSelect, createLabel, placeholder, autoFocus, className = '', invalid, name }) {
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(0)
   const listId = useId()
   const inputRef = useRef(null)
   const matches = useMemo(() => rankOptions(options, value), [options, value])
-  const exact = matches.some((o) => normalize(o.label) === normalize(value))
+  // An exact match closes the list so it cannot cover a note under the field.
+  const exact = options.some((o) => normalize(o.label) === normalize(value))
   const rows = [...matches.map((option) => ({ type: 'option', option })), ...(createLabel && value.trim() && !exact ? [{ type: 'create' }] : [])]
-  const showList = open && rows.length > 0
+  const showList = open && rows.length > 0 && !exact
 
   function pick(row) {
     if (!row) return
@@ -86,6 +87,7 @@ export default function Combobox({ value, onChange, options, onSelect, createLab
         aria-activedescendant={showList ? `${listId}-${active}` : undefined}
         aria-invalid={invalid || undefined}
         autoComplete="off"
+        name={name}
         value={value}
         placeholder={placeholder}
         autoFocus={autoFocus}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, devRoleStore } from './api.js'
+import ErrorBoundary from './components/ErrorBoundary.jsx'
 import { BellIcon, BoxIcon, ClockIcon, TruckIcon } from './components/icons.jsx'
 import { Segmented, Spinner } from './components/ui.jsx'
 import { useStore } from './lib/state.js'
@@ -17,7 +18,7 @@ const PAGES = [
 ]
 
 function useHashPage() {
-  const read = () => window.location.hash.replace('#/', '') || PAGES[0].id
+  const read = () => window.location.hash.replace('#/', '').split('/')[0] || PAGES[0].id
   const [page, setPage] = useState(read)
   useEffect(() => {
     const onHash = () => setPage(read())
@@ -104,7 +105,9 @@ export default function App() {
               </button>
             </p>
           ) : me ? (
-            <Page me={me} />
+            <ErrorBoundary key={current.id}>
+              <Page me={me} />
+            </ErrorBoundary>
           ) : (
             <Spinner />
           )}
