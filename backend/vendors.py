@@ -22,9 +22,10 @@ def _fields(body: dict[str, Any]) -> dict[str, Any]:
 
 
 def _check_unique(name: str, others: list[dict[str, Any]]) -> None:
-    key = "".join(name.lower().split())
+    # shortcut: scan then write can race on concurrent creates, fine with one owner, add a NAME#<normalized> lock item in the transaction if several owners edit at once.
+    key = validate.normalize_name(name)
     for other in others:
-        if "".join(other["name"].lower().split()) == key:
+        if validate.normalize_name(other["name"]) == key:
             raise ApiError(HTTPStatus.CONFLICT, f"{other['name']} already exists", code="duplicate")
 
 
@@ -53,11 +54,10 @@ def update_vendor(event: Event) -> Response:
     if old is None:
         raise ApiError(HTTPStatus.NOT_FOUND, "vendor not found")
     body = json_body(event)
-    if validate.integer(body, "version", minimum=1, maximum=10**9) != int(old["version"]):
-        raise ApiError(HTTPStatus.CONFLICT, "This entry was changed by someone else. Reload and try again.")
+    validate.expect_version(body, old)
     fields = _fields(body)
-    if fields["name"].lower() != old["name"].lower():
+    if validate.normalize_name(fields["name"]) != validate.normalize_name(old["name"]):
         _check_unique(fields["name"], [v for v in db.scan_all(ENTITY, NAME_FIELDS) if v["id"] != old["id"]])
-    action = "deactivate" if old["active"] and not fields["active"] else "update"
+    action = db.update_action(old, fields["active"])
     saved = db.save_with_audit(kind=ENTITY, item={**old, **fields}, old=old, actor=user.username, action=action)
     return json_response(HTTPStatus.OK, saved)

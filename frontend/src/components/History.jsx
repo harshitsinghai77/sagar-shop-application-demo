@@ -3,7 +3,7 @@ import { api } from '../api.js'
 import { formatDateTime } from '../lib/format.js'
 import { Spinner } from './ui.jsx'
 
-const ACTION_LABELS = { create: 'Created', update: 'Edited', deactivate: 'Deactivated', merge: 'Merged' }
+const ACTION_LABELS = { create: 'Created', update: 'Edited', activate: 'Reactivated', deactivate: 'Deactivated', merge: 'Merged' }
 const HIDDEN = new Set(['version', 'updated_at', 'updated_by', 'created_at', 'created_by', 'id'])
 
 function show(value) {

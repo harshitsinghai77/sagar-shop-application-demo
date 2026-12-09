@@ -5,7 +5,7 @@ from decimal import Decimal
 from http import HTTPStatus
 from typing import Any
 
-from backend.web import ApiError
+from backend.web import CONFLICT_MESSAGE, ApiError
 
 
 def _bad(message: str) -> ApiError:
@@ -30,11 +30,25 @@ def integer(body: dict[str, Any], key: str, *, minimum: int, maximum: int, defau
     value = body.get(key, default)
     if value is None:
         raise _bad(f"{key} is required")
-    if isinstance(value, bool) or not isinstance(value, (int, Decimal)) or value != int(value):
+    if isinstance(value, bool) or not isinstance(value, (int, Decimal)):
         raise _bad(f"{key} must be a whole number")
-    if not minimum <= int(value) <= maximum:
+    # Check Decimals before int(): int() of 1e999999999 would build a huge integer.
+    if isinstance(value, Decimal) and (not value.is_finite() or value != value.to_integral_value()):
+        raise _bad(f"{key} must be a whole number")
+    if not minimum <= value <= maximum:
         raise _bad(f"{key} must be between {minimum} and {maximum}")
     return int(value)
+
+
+def expect_version(body: dict[str, Any], old: dict[str, Any]) -> None:
+    """Optimistic lock: the client must send the version it read, or the save is refused (409)."""
+    if integer(body, "version", minimum=1, maximum=10**9) != int(old["version"]):
+        raise ApiError(HTTPStatus.CONFLICT, CONFLICT_MESSAGE)
+
+
+def normalize_name(name: str) -> str:
+    """Duplicate-check key: case and spaces ignored."""
+    return "".join(name.lower().split())
 
 
 def boolean(body: dict[str, Any], key: str, *, default: bool) -> bool:

@@ -15,7 +15,7 @@ import boto3
 from boto3.dynamodb.conditions import Key
 from botocore.exceptions import ClientError
 
-from backend.web import ApiError
+from backend.web import CONFLICT_MESSAGE, ApiError
 
 logger = logging.getLogger(__name__)
 
@@ -86,8 +86,20 @@ def _strip_keys(record: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in record.items() if key != "pk"}
 
 
-def save_with_audit(*, kind: str, item: dict[str, Any], old: dict[str, Any] | None, actor: str, action: str) -> dict[str, Any]:
-    """Write item (create when old is None, else update guarded by version) plus its audit records."""
+def save_with_audit(
+    *,
+    kind: str,
+    item: dict[str, Any],
+    old: dict[str, Any] | None,
+    actor: str,
+    action: str,
+    extra: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Write item (create when old is None, else update guarded by version) plus its audit records.
+
+    extra adds more low-level TransactItems to the same transaction (e.g. a stock change or a
+    ConditionCheck). DynamoDB allows at most 100 items per transaction; this uses 3 plus extra.
+    """
     at = now_iso()
     item = {**item, "version": int(old["version"]) + 1 if old else 1, "updated_at": at, "updated_by": actor}
     if old is None:
@@ -119,15 +131,27 @@ def save_with_audit(*, kind: str, item: dict[str, Any], old: dict[str, Any] | No
                 {"Put": {"TableName": table(kind).name, "Item": item, **condition}},
                 {"Put": {"TableName": audit_table, "Item": {"pk": f"{kind}#{item['id']}", **record}, **new_only}},
                 {"Put": {"TableName": audit_table, "Item": {"pk": f"DAY#{ist_date(at)}", **record}, **new_only}},
+                *(extra or []),
             ]
         )
     except ClientError as error:
-        if error.response["Error"]["Code"] == "TransactionCanceledException":
+        if error.response["Error"]["Code"] != "TransactionCanceledException":
+            raise
+        reasons = {reason.get("Code") for reason in error.response.get("CancellationReasons", [])}
+        if reasons & {"ConditionalCheckFailed", "TransactionConflict"}:
             logger.info("Write conflict on %s %s", kind, item["id"])
-            raise ApiError(HTTPStatus.CONFLICT, "This entry was changed by someone else. Reload and try again.") from None
+            raise ApiError(HTTPStatus.CONFLICT, CONFLICT_MESSAGE) from None
+        logger.error("Transaction cancelled on %s %s: %s", kind, item["id"], sorted(map(str, reasons)))
         raise
     logger.info("%s %s %s by %s", action, kind, item["id"], actor)
     return item
+
+
+def update_action(old: dict[str, Any], active: bool) -> str:
+    """Audit action for an edit. Going inactive or active is logged apart from a plain update."""
+    if old["active"] == active:
+        return "update"
+    return "activate" if active else "deactivate"
 
 
 def history(kind: str, entity_id: str) -> list[dict[str, Any]]:

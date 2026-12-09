@@ -17,10 +17,6 @@ MAX_PRICE_PAISE = 10_000_000  # Rs 1,00,000 per pack
 SIMILARITY = 0.8
 
 
-def _normalize(name: str) -> str:
-    return "".join(name.lower().split())
-
-
 def _pack_sizes(body: dict[str, Any]) -> list[dict[str, Any]]:
     raw = body.get("pack_sizes")
     if not isinstance(raw, list) or not raw:
@@ -57,16 +53,17 @@ def _fields(body: dict[str, Any]) -> dict[str, Any]:
 
 def _check_name(name: str, others: list[dict[str, Any]], confirm_similar: bool) -> None:
     """ITEM-4: block exact duplicates, warn on similar names unless the owner confirms."""
-    target = _normalize(name)
+    # shortcut: scan then write can race on concurrent creates, fine with one owner, add a NAME#<normalized> lock item in the transaction if several owners edit at once.
+    target = validate.normalize_name(name)
     for other in others:
-        if _normalize(other["name"]) == target:
+        if validate.normalize_name(other["name"]) == target:
             raise ApiError(HTTPStatus.CONFLICT, f"{other['name']} already exists", code="duplicate", existing=other)
     if confirm_similar:
         return
     similar = [
         other
         for other in others
-        if difflib.SequenceMatcher(None, target, _normalize(other["name"])).ratio() >= SIMILARITY
+        if difflib.SequenceMatcher(None, target, validate.normalize_name(other["name"])).ratio() >= SIMILARITY
     ]
     if similar:
         raise ApiError(HTTPStatus.CONFLICT, "A similar item already exists", code="similar", similar=similar)
@@ -98,24 +95,19 @@ def _load(item_id: str) -> dict[str, Any]:
     return item
 
 
-def _expect_version(body: dict[str, Any], old: dict[str, Any]) -> None:
-    if validate.integer(body, "version", minimum=1, maximum=10**9) != int(old["version"]):
-        raise ApiError(HTTPStatus.CONFLICT, "This entry was changed by someone else. Reload and try again.")
-
-
 def update_item(event: Event) -> Response:
     user = current_user(event)
     require_owner(user)
     old = _load(path_param(event, "id"))
     body = json_body(event)
-    _expect_version(body, old)
+    validate.expect_version(body, old)
     if old.get("merged_into"):
         raise ApiError(HTTPStatus.CONFLICT, "This item was merged and can no longer be edited")
     fields = _fields(body)
-    if _normalize(fields["name"]) != _normalize(old["name"]):
+    if validate.normalize_name(fields["name"]) != validate.normalize_name(old["name"]):
         others = [i for i in db.scan_all(ENTITY, NAME_FIELDS) if i["id"] != old["id"]]
         _check_name(fields["name"], others, body.get("confirm_similar") is True)
-    action = "deactivate" if old["active"] and not fields["active"] else "update"
+    action = db.update_action(old, fields["active"])
     saved = db.save_with_audit(kind=ENTITY, item={**old, **fields}, old=old, actor=user.username, action=action)
     return json_response(HTTPStatus.OK, saved)
 
@@ -126,7 +118,7 @@ def merge_item(event: Event) -> Response:
     require_owner(user)
     old = _load(path_param(event, "id"))
     body = json_body(event)
-    _expect_version(body, old)
+    validate.expect_version(body, old)
     target_id = validate.text(body, "into", max_len=64)
     if target_id == old["id"]:
         raise ApiError(HTTPStatus.BAD_REQUEST, "cannot merge an item into itself")
@@ -135,11 +127,22 @@ def merge_item(event: Event) -> Response:
         raise ApiError(HTTPStatus.BAD_REQUEST, "merge into an active item")
     if old.get("merged_into"):
         raise ApiError(HTTPStatus.CONFLICT, "This item was already merged")
+    # Fails with 409 if the target was changed or retired after it was read above.
+    target_unchanged = {
+        "ConditionCheck": {
+            "TableName": db.table(ENTITY).name,
+            "Key": {"id": target["id"]},
+            "ConditionExpression": "#v = :v AND #a = :yes AND attribute_not_exists(merged_into)",
+            "ExpressionAttributeNames": {"#v": "version", "#a": "active"},
+            "ExpressionAttributeValues": {":v": target["version"], ":yes": True},
+        }
+    }
     saved = db.save_with_audit(
         kind=ENTITY,
         item={**old, "active": False, "merged_into": target["id"], "merged_into_name": target["name"]},
         old=old,
         actor=user.username,
         action="merge",
+        extra=[target_unchanged],
     )
     return json_response(HTTPStatus.OK, saved)
