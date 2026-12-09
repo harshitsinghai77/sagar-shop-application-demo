@@ -187,6 +187,11 @@ try:
         body={"version": 1, "bill_number": "stale", "payment_type": "credit", "payment_status": "unpaid", "paid_on": None},
     )
     assert status == 409, stale
+    # 5b. An update that omits bill_number and paid_on keeps both stored values.
+    status, kept_src, raw = buy([line(item_a, "500g", 1, 100)], vendor=vendor, payment_status="paid", paid_on=shift(arrived_date, 1), bill_number=f"CHK-{RUN}-3")
+    assert status == 201 and kept_src["paid_on"] == shift(arrived_date, 1), kept_src
+    status, kept, raw = call("PUT /api/purchases/{id}", params={"id": kept_src["id"]}, body={"version": 1, "payment_type": "credit", "payment_status": "paid"})
+    assert status == 200 and kept["bill_number"] == f"CHK-{RUN}-3" and kept["paid_on"] == shift(arrived_date, 1), kept
     status, hist, raw = call("GET /api/history/{kind}/{id}", role="staff", params={"kind": "purchase", "id": p1["id"]})
     assert status == 200 and [h["action"] for h in hist["history"]] == ["update", "mark_paid", "create"], hist
     assert "cost_paise" not in raw and "total_paise" not in raw, "staff history must not show costs"

@@ -112,34 +112,24 @@ class ShopStack(cdk.Stack):
         # transaction (AUD-1, AUD-2). Nothing is hard-deleted.
         function.add_to_role_policy(
             iam.PolicyStatement(
-                actions=[
-                    "dynamodb:GetItem",
-                    "dynamodb:PutItem",
-                    "dynamodb:Scan",
-                    "dynamodb:ConditionCheckItem",
-                ],
+                actions=["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Scan"],
                 resources=[items_table.table_arn, vendors_table.table_arn, purchases_table.table_arn],
             )
+        )
+        # Only items use a ConditionCheck (a merge checks the target item inside the transaction).
+        function.add_to_role_policy(
+            iam.PolicyStatement(actions=["dynamodb:ConditionCheckItem"], resources=[items_table.table_arn])
         )
         # Batches change stock (UpdateItem) and are soft-deleted with their buy, never removed.
         function.add_to_role_policy(
             iam.PolicyStatement(
-                actions=[
-                    "dynamodb:GetItem",
-                    "dynamodb:PutItem",
-                    "dynamodb:UpdateItem",
-                    "dynamodb:Scan",
-                    "dynamodb:ConditionCheckItem",
-                ],
+                actions=["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:Scan"],
                 resources=[batches_table.table_arn],
             )
         )
-        # Audit is append-only for the API: no UpdateItem or DeleteItem (AUD-2).
+        # Audit is append-only for the API: no UpdateItem or DeleteItem (AUD-2). Reads use Query only.
         function.add_to_role_policy(
-            iam.PolicyStatement(
-                actions=["dynamodb:PutItem", "dynamodb:GetItem", "dynamodb:Query"],
-                resources=[audit_table.table_arn],
-            )
+            iam.PolicyStatement(actions=["dynamodb:PutItem", "dynamodb:Query"], resources=[audit_table.table_arn])
         )
 
         http_api = apigw.HttpApi(self, "HttpApi", create_default_stage=False)

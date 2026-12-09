@@ -139,6 +139,8 @@ def save_with_audit(
     }
     audit_table = table("AUDIT").name
     new_only = {"ConditionExpression": "attribute_not_exists(pk)"}
+    # One token per save: a botocore retry after a lost response replays the success, not a 409 (AUD-1).
+    token = new_id()
     try:
         # The resource's client serializes native Python values for us.
         _dynamodb().meta.client.transact_write_items(
@@ -147,7 +149,8 @@ def save_with_audit(
                 {"Put": {"TableName": audit_table, "Item": {"pk": f"{kind}#{item['id']}", **record}, **new_only}},
                 {"Put": {"TableName": audit_table, "Item": {"pk": f"DAY#{ist_date(at)}", **record}, **new_only}},
                 *(extra or []),
-            ]
+            ],
+            ClientRequestToken=token,
         )
     except ClientError as error:
         if error.response["Error"]["Code"] != "TransactionCanceledException":

@@ -69,11 +69,14 @@ def _arrived_at(body: dict[str, Any]) -> str:
     return _iso(arrived)
 
 
-def _payment(body: dict[str, Any], arrival_date: str) -> dict[str, Any]:
-    """BUY-3: paid_on defaults to the arrival day when paid, and must be empty while unpaid."""
+def _payment(body: dict[str, Any], arrival_date: str, old: dict[str, Any] | None = None) -> dict[str, Any]:
+    """BUY-3: paid_on defaults to the arrival day when paid, and must be empty while unpaid.
+    An update that omits paid_on keeps the stored date."""
     status = validate.choice(body, "payment_status", PAYMENT_STATUSES)
     paid_on = validate.iso_date(body, "paid_on", required=False)
     if status == "paid":
+        if old is not None and "paid_on" not in body:
+            paid_on = old.get("paid_on")
         paid_on = paid_on or arrival_date
     elif paid_on is not None:
         raise _bad("paid_on must be empty while the buy is unpaid")
@@ -296,8 +299,8 @@ def update_purchase(event: Event) -> Response:
     if old["deleted"]:
         raise ApiError(HTTPStatus.CONFLICT, DELETED_MESSAGE)
     validate.expect_version(body, old)
-    payment = _payment(body, old["arrival_date"])
-    bill_number = validate.text(body, "bill_number", required=False, max_len=40)
+    payment = _payment(body, old["arrival_date"], old)
+    bill_number = validate.text(body, "bill_number", required=False, max_len=40) if "bill_number" in body else old["bill_number"]
     became_paid = old["payment_status"] == "unpaid" and payment["payment_status"] == "paid"
     saved = db.save_with_audit(
         kind=ENTITY,
