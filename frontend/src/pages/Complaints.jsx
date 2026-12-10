@@ -32,7 +32,7 @@ function ComplaintRow({ complaint }) {
         <p className="font-medium">{complaint.item_name}</p>
         <p className="mt-0.5 truncate text-sm text-zinc-700">{complaint.description}</p>
         <p className="mt-0.5 truncate text-xs text-zinc-500">
-          {formatDay(complaint.purchase_date)} · {complaint.customer_name || 'No name'} · {complaint.vendor_name || 'Batch not linked'}
+          {[formatDay(complaint.purchase_date), complaint.customer_name, complaint.vendor_name || 'Batch not linked'].filter(Boolean).join(' · ')}
         </p>
       </div>
       <Badge tone={open ? 'amber' : 'green'}>{open ? 'Open' : 'Resolved'}</Badge>
@@ -88,7 +88,9 @@ export default function Complaints() {
         subtitle="Customer complaints about bought items"
         action={
           <Button onClick={() => setCreating(true)}>
-            <PlusIcon className="size-4" /> New complaint
+            <PlusIcon className="size-4" />
+            <span className="sm:hidden">New</span>
+            <span className="hidden sm:inline">New complaint</span>
           </Button>
         }
       />

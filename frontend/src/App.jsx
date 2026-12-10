@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, devRoleStore } from './api.js'
+import { sessionStore, signOut } from './auth.js'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
 import { BellIcon, BoxIcon, ChartIcon, ClockIcon, HomeIcon, InboxIcon, LayersIcon, MessageIcon, MoreIcon, ReceiptIcon, TruckIcon } from './components/icons.jsx'
 import ExpiryBanner from './components/ExpiryBanner.jsx'
-import { Segmented, Sheet, Spinner } from './components/ui.jsx'
+import { Button, Segmented, Sheet, Spinner } from './components/ui.jsx'
 import { useStore } from './lib/state.js'
 import { clearCollections, useExpiry } from './lib/store.js'
 import Activity from './pages/Activity.jsx'
@@ -12,6 +13,7 @@ import Buy from './pages/Buy.jsx'
 import Complaints from './pages/Complaints.jsx'
 import Home from './pages/Home.jsx'
 import Items from './pages/Items.jsx'
+import Login from './pages/Login.jsx'
 import Reports from './pages/Reports.jsx'
 import Sell from './pages/Sell.jsx'
 import Stock from './pages/Stock.jsx'
@@ -36,7 +38,7 @@ const OWNER_PHONE_PRIMARY = ['home', 'sell', 'stock', 'alerts']
 const STAFF_PHONE_PRIMARY = ['sell', 'buy', 'stock', 'alerts']
 
 const tabClass = (active) =>
-  `flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] font-medium ${active ? 'text-zinc-900' : 'text-zinc-400'}`
+  `flex flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium ${active ? 'text-zinc-900' : 'text-zinc-400'}`
 
 function useHashPage() {
   // Sub-routes (#/stock/<id>) and query strings (#/complaints?batch_id=) do not change the page.
@@ -73,6 +75,16 @@ function NavLink({ page, active, compact, badge }) {
 }
 
 export default function App() {
+  const session = useStore(sessionStore)
+  const signedOut = !import.meta.env.DEV && !session.signedIn
+  // Cached lists belong to the signed-in user, so drop them when the session ends.
+  useEffect(() => {
+    if (signedOut) clearCollections()
+  }, [signedOut])
+  return signedOut ? <Login /> : <SignedInApp />
+}
+
+function SignedInApp() {
   const pageId = useHashPage()
   const [me, setMe] = useState(null)
   const [error, setError] = useState('')
@@ -117,10 +129,17 @@ export default function App() {
             <NavLink key={page.id} page={page} active={page.id === current.id} />
           ))}
         </nav>
-        {me && <p className="mt-auto px-3 text-xs text-zinc-500">{me.username} · {me.role}</p>}
+        <div className="mt-auto space-y-2">
+          {me && <p className="px-3 text-xs text-zinc-500">{me.username} · {me.role}</p>}
+          {!import.meta.env.DEV && (
+            <Button variant="secondary" className="w-full" onClick={() => signOut()}>
+              Sign out
+            </Button>
+          )}
+        </div>
       </aside>
 
-      <div className="min-w-0 flex-1 pb-24 md:pb-0">
+      <div className="min-w-0 flex-1 pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
         <header className="sticky top-0 z-10 flex items-center justify-between border-b border-zinc-200 bg-white/80 px-4 py-3 backdrop-blur md:hidden">
           <p className="font-semibold tracking-tight">Gujarati Sweets</p>
           {me && <p className="text-xs text-zinc-500">{me.role}</p>}
@@ -157,7 +176,7 @@ export default function App() {
         </main>
       </div>
 
-      <nav className="fixed inset-x-0 bottom-0 z-10 flex border-t border-zinc-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-10 flex h-[calc(4rem+env(safe-area-inset-bottom))] border-t border-zinc-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
         {phonePrimary.map((page) => (
           <NavLink key={page.id} page={page} active={page.id === current.id} compact badge={page.id === 'alerts' && alertsNeedAttention} />
         ))}
@@ -185,6 +204,11 @@ export default function App() {
             )
           })}
         </nav>
+        {!import.meta.env.DEV && (
+          <Button variant="secondary" className="mt-4 w-full" onClick={() => signOut()}>
+            Sign out
+          </Button>
+        )}
       </Sheet>
     </div>
   )

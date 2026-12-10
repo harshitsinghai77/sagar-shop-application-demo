@@ -11,6 +11,7 @@ Progress: `progress.md`.
 ## Decisions in force
 
 - Stage: POC for client feedback. Build the core flow of each feature and nothing extra. Keep the UI polished, because it has to impress the client.
+- Orchestration: the lead agent decides, writes specs, runs checks and server restarts, reads logs and keeps `progress.md` current. Writing code and other bulk work go to the sub-agents.
 
 - AWS region: `us-east-1` (N. Virginia), for lower cost. Moving regions later means recreating the Cognito user pool and migrating DynamoDB data.
 - AWS profile for local scripts: `personal-dev`. Create the client from a session: `boto3.Session(profile_name="personal-dev").client(...)`.

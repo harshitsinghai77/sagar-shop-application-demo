@@ -39,30 +39,35 @@ def post(route: str, body: dict) -> tuple[int, dict]:
     return result["statusCode"], json.loads(result["body"])
 
 
-created = skipped = 0
-for name, category, shelf, prices in ITEMS:
-    body = {
-        "name": name,
-        "category": category,
-        "shelf_life_days": shelf,
-        "second_alert_days": min(1, shelf),
-        "low_stock_threshold": 5,
-        "pack_sizes": [{"size": size, "price_paise": p(rupees)} for size, rupees in prices.items()],
-        "confirm_similar": True,
-    }
-    status, data = post("POST /api/items", body)
-    if status == 201:
-        created += 1
-    elif data.get("code") == "duplicate":
-        skipped += 1
-    else:
-        raise SystemExit(f"{name}: {status} {data}")
-for vendor in VENDORS:
-    status, data = post("POST /api/vendors", vendor)
-    if status == 201:
-        created += 1
-    elif data.get("code") == "duplicate":
-        skipped += 1
-    else:
-        raise SystemExit(f"{vendor['name']}: {status} {data}")
-print(f"seeded {created} entries, skipped {skipped} that already existed")
+def main() -> None:
+    created = skipped = 0
+    for name, category, shelf, prices in ITEMS:
+        body = {
+            "name": name,
+            "category": category,
+            "shelf_life_days": shelf,
+            "second_alert_days": min(1, shelf),
+            "low_stock_threshold": 5,
+            "pack_sizes": [{"size": size, "price_paise": p(rupees)} for size, rupees in prices.items()],
+            "confirm_similar": True,
+        }
+        status, data = post("POST /api/items", body)
+        if status == 201:
+            created += 1
+        elif data.get("code") == "duplicate":
+            skipped += 1
+        else:
+            raise SystemExit(f"{name}: {status} {data}")
+    for vendor in VENDORS:
+        status, data = post("POST /api/vendors", vendor)
+        if status == 201:
+            created += 1
+        elif data.get("code") == "duplicate":
+            skipped += 1
+        else:
+            raise SystemExit(f"{vendor['name']}: {status} {data}")
+    print(f"seeded {created} entries, skipped {skipped} that already existed")
+
+
+if __name__ == "__main__":
+    main()

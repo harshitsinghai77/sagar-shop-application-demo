@@ -31,10 +31,10 @@ Stage: POC for client feedback. Core flow per feature, polished UI, no extras.
 | M2 Stock in | `feature/m2-buy-entry` | Done | Merged to main. |
 | M3 Stock out | `feature/m3-sell-entry` | Done | Merged to main. |
 | M4 Stock control | `feature/m4-stock-wastage` | Done | Merged to main. |
-| M5 Alerts and complaints | `feature/m5-expiry-complaints` | In review | Expiry levels and banner, expired stock not sellable, mark for discount, move to wastage, complaints linked to batches. Checks pass. UI not browser-tested; owner reviews. |
-| M6 Audit | `feature/m6-audit` | Not started | |
-| M7 Owner reports | `feature/m7-reports` | Not started | |
-| M8 Polish | `feature/m8-polish` | Not started | Owner decision: security review (incl. Cognito login back on), phone layout check, demo data for the pilot. Skipped: Hindi/English toggle (NFR-3), daily backups (NFR-4); all data stays in DynamoDB. |
+| M5 Alerts and complaints | `feature/m5-expiry-complaints` | Done | Merged to main. |
+| M6 Audit | none | Done in M1 to M5 | Transactional audit on every write, soft deletes, History tabs, Activity page. AUD-4 edit rights go into the M8 security review. |
+| M7 Owner reports | `feature/m7-reports` | Done | Merged to main. |
+| M8 Polish | `feature/m8-polish` | In review | Pilot demo data (21 days), phone layout fixes from a 390px check, security review, sign-in screen for deployed builds. Skipped: Hindi/English toggle, daily backups. |
 
 ## Not deployed yet
 
@@ -42,8 +42,7 @@ The deployed stack has pre-review M1 code. Waiting for deploy: M1 review fixes, 
 
 ## Next session
 
-1. Owner reviews M5; fix findings, merge.
-2. M7 owner dashboard and reports, then M8 polish with realistic demo data (expiry alerts and complaints are empty today).
-3. Open: M2 defaults, can staff mark buys paid, should staff see the discount amount.
-
-Python code review is paused to save tokens. If turned back on, pass it only `git diff main...HEAD -- backend infra`.
+1. Owner reviews M8; merge.
+2. Deploy (import the CLI-created tables into CDK first), then test sign-in with `test-owner` and `test-staff`.
+3. Before a demo: top up today's sales so Home is not empty.
+4. Open: M2 defaults, can staff mark buys paid or delete buys, password policy (8 chars now), Kesar Peda item keep or delete.

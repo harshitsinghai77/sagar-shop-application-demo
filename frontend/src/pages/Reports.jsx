@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { BarChart, Line, Panel, StatCard } from '../components/ReportParts.jsx'
-import { Segmented, Field, Input, EmptyState, Notice, PageHeader, Spinner } from '../components/ui.jsx'
+import { ChartSkeleton, Segmented, Field, Input, EmptyState, Notice, PageHeader } from '../components/ui.jsx'
 import { addDays, formatDay, formatRupees, formatWeekday, PAYMENT_MODE_LABELS, packWord, profitTone, todayIST, WASTE_REASON_LABELS } from '../lib/format.js'
 import { PRESETS, presetRange, rangeProblem, useReport } from '../lib/reports.js'
 
@@ -53,7 +53,9 @@ export default function Reports() {
       ) : report.error ? (
         <Notice>{report.error}</Notice>
       ) : !data ? (
-        <Spinner />
+        <Panel title="Sales trend" subtitle="Sales charged per day">
+          <ChartSkeleton />
+        </Panel>
       ) : (
         <ReportBody data={data} range={range} />
       )}

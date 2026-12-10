@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api.js'
 import { actionLabel, ChangeList } from '../components/History.jsx'
+import { ClockIcon } from '../components/icons.jsx'
 import { EmptyState, Input, Notice, PageHeader, Spinner } from '../components/ui.jsx'
 import { formatDateTime, formatRupees, todayIST } from '../lib/format.js'
 
@@ -28,7 +29,7 @@ export default function Activity() {
       ) : !records ? (
         <Spinner />
       ) : records.length === 0 ? (
-        <EmptyState title="No changes on this day" />
+        <EmptyState icon={ClockIcon} title="No changes on this day">Changes to items, vendors, buys, sales, wastage and complaints show here.</EmptyState>
       ) : (
         <ul className="divide-y divide-zinc-100 rounded-xl bg-white ring-1 ring-zinc-200">
           {records.map((record) => (

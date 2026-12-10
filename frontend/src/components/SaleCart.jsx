@@ -152,7 +152,7 @@ function SaleTime({ lateAt, onChange }) {
         <span className="text-zinc-600">
           Sold at <span className="font-medium text-zinc-900">Now</span>
         </span>
-        <button type="button" onClick={() => onChange(utcIsoToIst(new Date().toISOString()))} className="rounded-md px-2 py-1.5 font-medium text-zinc-900 underline underline-offset-4 hover:bg-zinc-100">
+        <button type="button" onClick={() => onChange(utcIsoToIst(new Date().toISOString()))} className="inline-flex min-h-11 items-center rounded-md px-3 font-medium text-zinc-900 underline underline-offset-4 hover:bg-zinc-100">
           Change
         </button>
       </div>
@@ -162,7 +162,7 @@ function SaleTime({ lateAt, onChange }) {
     <div className="space-y-3 rounded-xl bg-zinc-50 p-3">
       <div className="flex items-center justify-between">
         <p className="text-sm font-medium text-zinc-800">Sale time</p>
-        <button type="button" onClick={() => onChange(null)} className="rounded-md px-2 py-1.5 text-sm font-medium text-zinc-900 underline underline-offset-4 hover:bg-zinc-100">
+        <button type="button" onClick={() => onChange(null)} className="inline-flex min-h-11 items-center rounded-md px-3 text-sm font-medium text-zinc-900 underline underline-offset-4 hover:bg-zinc-100">
           Use now
         </button>
       </div>

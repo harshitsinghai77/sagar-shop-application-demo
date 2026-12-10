@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../api.js'
 import { BarChart, Panel, StatCard } from '../components/ReportParts.jsx'
 import { ChevronIcon } from '../components/icons.jsx'
-import { Badge, EmptyState, Notice, PageHeader, Spinner } from '../components/ui.jsx'
+import { Badge, ChartSkeleton, EmptyState, Notice, PageHeader, Spinner } from '../components/ui.jsx'
 import { addDays, expiryText, formatDay, formatLongDay, formatRupees, formatWeekday, PACK_LABELS, packWord, profitTone, todayIST } from '../lib/format.js'
 import { useReport } from '../lib/reports.js'
 import { useExpiry, useItems, usePurchases, useStock } from '../lib/store.js'
@@ -47,7 +47,9 @@ export default function Home() {
   }, [])
 
   const todayRow = report.data?.by_day.find((d) => d.date === today)
-  const todayValue = (key, format) => (todayRow ? format(todayRow[key]) : '-')
+  // The API returns every day in the range, so a day with no sales has a row of zeros. Missing before the report loads.
+  const todayValue = (key, format) => (report.data ? format(todayRow?.[key] ?? 0) : '-')
+  const noSalesToday = Boolean(report.data) && !todayRow?.sale_count
   const counts = expiry.totals.counts ?? {}
   const expiringCount = (counts.expired ?? 0) + (counts.final ?? 0)
 
@@ -79,7 +81,7 @@ export default function Home() {
             <Notice>{report.error}</Notice>
           ) : (
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <StatCard label="Sales" value={todayValue('sales_paise', formatRupees)} />
+              <StatCard label="Sales" value={todayValue('sales_paise', formatRupees)} hint={noSalesToday ? 'No sales yet today' : undefined} />
               <StatCard label="Net profit" value={todayValue('net_profit_paise', formatRupees)} tone={todayRow ? profitTone(todayRow.net_profit_paise) : ''} />
               <StatCard label="Sales count" value={todayValue('sale_count', String)} />
               <StatCard label="Discounts given" value={todayValue('discount_paise', formatRupees)} />
@@ -156,12 +158,11 @@ export default function Home() {
             {report.error ? (
               <Notice>{report.error}</Notice>
             ) : !report.data ? (
-              <Spinner />
+              <ChartSkeleton />
+            ) : report.data.summary.sale_count === 0 ? (
+              <EmptyState title="No sales in the last 7 days" />
             ) : (
-              <>
-                <BarChart bars={weekBars} label={`Sales per day, ${formatDay(addDays(today, -6))} to ${formatDay(today)}`} />
-                {report.data.summary.sale_count === 0 && <p className="mt-3 text-sm text-zinc-500">No sales in the last 7 days.</p>}
-              </>
+              <BarChart bars={weekBars} label={`Sales per day, ${formatDay(addDays(today, -6))} to ${formatDay(today)}`} />
             )}
           </Panel>
         </div>
