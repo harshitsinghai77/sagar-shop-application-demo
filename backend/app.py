@@ -6,14 +6,19 @@ from datetime import date
 from http import HTTPStatus
 from typing import Any
 
-from backend import db, items, purchases, vendors
+from backend import db, items, purchases, sales, vendors
 from backend.web import ApiError, Event, Response, User, current_user, json_response, path_param
 
 logging.getLogger().setLevel(logging.INFO)
 logger = logging.getLogger(__name__)
 
 Handler = Callable[[Event], Response]
-AUDITED_ENTITIES = {"item": items.ENTITY, "vendor": vendors.ENTITY, "purchase": purchases.ENTITY}
+AUDITED_ENTITIES = {
+    "item": items.ENTITY,
+    "vendor": vendors.ENTITY,
+    "purchase": purchases.ENTITY,
+    "sale": sales.ENTITY,
+}
 
 
 def health(event: Event) -> Response:
@@ -72,6 +77,11 @@ ROUTES: dict[str, Handler] = {
     "GET /api/batches": purchases.list_batches,
     "GET /api/history/{kind}/{id}": entity_history,
     "GET /api/audit": audit_log,
+    "POST /api/sales": sales.create_sale,
+    "GET /api/sales": sales.list_sales,
+    "GET /api/sales/{id}": sales.get_sale,
+    "DELETE /api/sales/{id}": sales.void_sale,
+    "GET /api/stock": sales.stock,
 }
 
 

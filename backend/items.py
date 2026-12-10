@@ -69,6 +69,18 @@ def _check_name(name: str, others: list[dict[str, Any]], confirm_similar: bool) 
         raise ApiError(HTTPStatus.CONFLICT, "A similar item already exists", code="similar", similar=similar)
 
 
+def active_item(item_id: str) -> dict[str, Any]:
+    """A buyable or sellable item: it exists, is not merged and is active (buys and sales)."""
+    item = db.get_item(ENTITY, item_id)
+    if item is None:
+        raise ApiError(HTTPStatus.BAD_REQUEST, "item not found")
+    if item.get("merged_into"):
+        raise ApiError(HTTPStatus.BAD_REQUEST, f"{item['name']} was merged into {item['merged_into_name']}. Use that item instead.")
+    if not item["active"]:
+        raise ApiError(HTTPStatus.BAD_REQUEST, f"{item['name']} is inactive")
+    return item
+
+
 def list_items(event: Event) -> Response:
     current_user(event)
     items = sorted(db.scan_all(ENTITY, LIST_FIELDS), key=lambda i: i["name"].lower())

@@ -1,6 +1,6 @@
 """Buy entries and their stock batches (BUY-1 to BUY-5, AUD-1, AUD-2). Spec: docs/m2-buy-entry.md."""
 
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, timedelta
 from http import HTTPStatus
 from typing import Any
 
@@ -14,9 +14,7 @@ BATCH = "BATCH"
 MAX_LINES = 40  # DynamoDB allows 100 items per transaction: 3 audit and purchase writes plus 40 batches.
 MAX_QUANTITY = 10_000
 MAX_COST_PAISE = 10_000_000  # Rs 1,00,000 per pack
-MAX_FUTURE = timedelta(minutes=10)
 MAX_PAST = timedelta(days=60)
-MAX_RANGE_DAYS = 366
 DEFAULT_RANGE_DAYS = 30
 PAYMENT_TYPES = ("on_delivery", "credit")
 PAYMENT_STATUSES = ("paid", "unpaid")
@@ -41,32 +39,6 @@ def _without_costs(value: Any) -> Any:
 
 def _bad(message: str) -> ApiError:
     return ApiError(HTTPStatus.BAD_REQUEST, message)
-
-
-def _iso(moment: datetime) -> str:
-    return moment.astimezone(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
-
-
-def _arrived_at(body: dict[str, Any]) -> str:
-    """BUY-5: the real arrival time, stored as UTC ISO text so batches sort by it. Defaults to now."""
-    now = datetime.now(UTC)
-    raw = body.get("arrived_at")
-    if raw in (None, ""):
-        return _iso(now)
-    if not isinstance(raw, str):
-        raise _bad("arrived_at must be a date and time as text")
-    try:
-        arrived = datetime.fromisoformat(raw)
-    except ValueError:
-        raise _bad("arrived_at must look like 2026-12-09T09:00:00+05:30") from None
-    if arrived.tzinfo is None:
-        raise _bad("arrived_at needs a time zone, for example ...Z or ...+05:30")
-    arrived = arrived.astimezone(UTC)
-    if arrived > now + MAX_FUTURE:
-        raise _bad("arrived_at can't be more than 10 minutes in the future")
-    if arrived < now - MAX_PAST:
-        raise _bad("arrived_at can't be more than 60 days in the past")
-    return _iso(arrived)
 
 
 def _payment(body: dict[str, Any], arrival_date: str, old: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -96,17 +68,6 @@ def _active_vendor(vendor_id: str) -> dict[str, Any]:
     return vendor
 
 
-def _active_item(item_id: str) -> dict[str, Any]:
-    item = db.get_item(items.ENTITY, item_id)
-    if item is None:
-        raise _bad("item not found")
-    if item.get("merged_into"):
-        raise _bad(f"{item['name']} was merged into {item['merged_into_name']}. Use that item instead.")
-    if not item["active"]:
-        raise _bad(f"{item['name']} is inactive")
-    return item
-
-
 def _entries(body: dict[str, Any]) -> list[dict[str, Any]]:
     raw = body.get("lines")
     if not isinstance(raw, list) or not raw:
@@ -120,7 +81,7 @@ def _entries(body: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _line(entry: dict[str, Any], line_no: int, arrived_at: str, arrival_date: str, batch_id: str) -> dict[str, Any]:
-    item = _active_item(validate.text(entry, "item_id", max_len=64))
+    item = items.active_item(validate.text(entry, "item_id", max_len=64))
     sizes = [pack["size"] for pack in item["pack_sizes"]]
     pack_size = entry.get("pack_size")
     if pack_size not in sizes:
@@ -200,38 +161,22 @@ def _batches_of(purchase: dict[str, Any]) -> list[dict[str, Any]]:
     return batches
 
 
-def _query_version(event: Event) -> int:
-    raw = (event.get("queryStringParameters") or {}).get("version", "")
-    if not (raw.isascii() and raw.isdigit() and len(raw) <= 9):
-        raise _bad("version is required, sent as ?version=N")
-    return int(raw)
-
-
-def _flag(query: dict[str, str], key: str) -> bool:
-    raw = query.get(key, "false")
-    if raw not in ("true", "false"):
-        raise _bad(f"{key} must be true or false")
-    return raw == "true"
-
-
-def _range(query: dict[str, str]) -> tuple[str, str]:
-    """Default: the last 30 IST days up to today. Both ends are inclusive."""
-    end = validate.iso_date(query, "to", required=False) or db.ist_date(db.now_iso())
-    start = validate.iso_date(query, "from", required=False)
-    if start is None:
-        start = (date.fromisoformat(end) - timedelta(days=DEFAULT_RANGE_DAYS - 1)).isoformat()
-    if start > end:
-        raise _bad("from must be on or before to")
-    if (date.fromisoformat(end) - date.fromisoformat(start)).days + 1 > MAX_RANGE_DAYS:
-        raise _bad(f"the date range can be at most {MAX_RANGE_DAYS} days")
-    return start, end
+def open_batches(item_id: str | None = None, pack_size: str | None = None) -> list[dict[str, Any]]:
+    """Batches with stock left, oldest arrival first. Sales take stock in this order (SELL-5)."""
+    # shortcut: full scan per lookup, fine for a few thousand batches, archive sold-out batches or add an item-keyed table if it grows.
+    condition = Attr("deleted").eq(False) & Attr("quantity_left").gt(0)
+    if item_id:
+        condition &= Attr("item_id").eq(item_id)
+    if pack_size:
+        condition &= Attr("pack_size").eq(pack_size)
+    return sorted(db.scan_all(BATCH, condition=condition), key=lambda batch: (batch["arrived_at"], batch["id"]))
 
 
 def create_purchase(event: Event) -> Response:
     user = current_user(event)
     body = json_body(event)
     vendor = _active_vendor(validate.text(body, "vendor_id", max_len=64))
-    arrived_at = _arrived_at(body)
+    arrived_at = validate.moment(body, "arrived_at", max_past=MAX_PAST)
     arrival_date = db.ist_date(arrived_at)
     payment = _payment(body, arrival_date)
     bill_number = validate.text(body, "bill_number", required=False, max_len=40)
@@ -268,13 +213,13 @@ def create_purchase(event: Event) -> Response:
 def list_purchases(event: Event) -> Response:
     user = current_user(event)
     query = event.get("queryStringParameters") or {}
-    start, end = _range(query)
+    start, end = validate.date_range(query, default_days=DEFAULT_RANGE_DAYS)
     vendor_id = validate.text(query, "vendor_id", required=False, max_len=64)
     # shortcut: scan with a filter on arrival_date, fine for a few thousand buys, add a date-keyed index when it grows.
     condition = Attr("arrival_date").between(start, end)
     if vendor_id:
         condition &= Attr("vendor_id").eq(vendor_id)
-    if not _flag(query, "include_deleted"):
+    if not validate.flag(query, "include_deleted"):
         condition &= Attr("deleted").eq(False)
     rows = sorted(db.scan_all(ENTITY, condition=condition), key=lambda p: p["arrived_at"], reverse=True)
     body: dict[str, Any] = {"purchases": [for_user(user, purchase) for purchase in rows]}
@@ -318,7 +263,7 @@ def delete_purchase(event: Event) -> Response:
     old = _load(path_param(event, "id"))
     if old["deleted"]:
         raise ApiError(HTTPStatus.CONFLICT, ALREADY_DELETED_MESSAGE)
-    validate.expect_version({"version": _query_version(event)}, old)
+    validate.expect_version({"version": validate.query_version(event.get("queryStringParameters") or {})}, old)
     saved = db.save_with_audit(
         kind=ENTITY,
         item={**old, "deleted": True},
@@ -339,11 +284,5 @@ def list_batches(event: Event) -> Response:
     pack_size = validate.text(query, "pack_size", required=False, max_len=10)
     if pack_size and pack_size not in items.PACK_SIZES:
         raise _bad(f"pack_size must be one of {', '.join(items.PACK_SIZES)}")
-    # shortcut: full scan per lookup, fine for a few thousand batches, archive sold-out batches or add an item-keyed table if it grows.
-    condition = Attr("deleted").eq(False) & Attr("quantity_left").gt(0)
-    if item_id:
-        condition &= Attr("item_id").eq(item_id)
-    if pack_size:
-        condition &= Attr("pack_size").eq(pack_size)
-    rows = sorted(db.scan_all(BATCH, condition=condition), key=lambda batch: (batch["arrived_at"], batch["id"]))
+    rows = open_batches(item_id, pack_size)
     return json_response(HTTPStatus.OK, {"batches": [for_user(user, batch) for batch in rows]})
