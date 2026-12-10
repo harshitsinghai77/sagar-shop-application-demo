@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, devRoleStore } from './api.js'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
-import { BellIcon, BoxIcon, ClockIcon, InboxIcon, LayersIcon, MessageIcon, MoreIcon, ReceiptIcon, TruckIcon } from './components/icons.jsx'
+import { BellIcon, BoxIcon, ChartIcon, ClockIcon, HomeIcon, InboxIcon, LayersIcon, MessageIcon, MoreIcon, ReceiptIcon, TruckIcon } from './components/icons.jsx'
 import ExpiryBanner from './components/ExpiryBanner.jsx'
 import { Segmented, Sheet, Spinner } from './components/ui.jsx'
 import { useStore } from './lib/state.js'
@@ -10,12 +10,16 @@ import Activity from './pages/Activity.jsx'
 import Alerts from './pages/Alerts.jsx'
 import Buy from './pages/Buy.jsx'
 import Complaints from './pages/Complaints.jsx'
+import Home from './pages/Home.jsx'
 import Items from './pages/Items.jsx'
+import Reports from './pages/Reports.jsx'
 import Sell from './pages/Sell.jsx'
 import Stock from './pages/Stock.jsx'
 import Vendors from './pages/Vendors.jsx'
 
+// ownerOnly pages are hidden from staff in the nav and fall back to Sell if opened by URL.
 const PAGES = [
+  { id: 'home', label: 'Home', icon: HomeIcon, component: Home, ownerOnly: true },
   { id: 'sell', label: 'Sell', icon: ReceiptIcon, component: Sell },
   { id: 'buy', label: 'Buy', icon: InboxIcon, component: Buy },
   { id: 'stock', label: 'Stock', icon: LayersIcon, component: Stock },
@@ -24,19 +28,19 @@ const PAGES = [
   { id: 'vendors', label: 'Vendors', icon: TruckIcon, component: Vendors },
   { id: 'alerts', label: 'Alerts', icon: BellIcon, component: Alerts },
   { id: 'activity', label: 'Activity', icon: ClockIcon, component: Activity },
+  { id: 'reports', label: 'Reports', icon: ChartIcon, component: Reports, ownerOnly: true },
 ]
 
-// Phone bottom nav shows these four tabs. The other pages open from the More tab.
-const PHONE_PRIMARY = ['sell', 'buy', 'stock', 'alerts']
-const PHONE_PRIMARY_PAGES = PAGES.filter((p) => PHONE_PRIMARY.includes(p.id))
-const PHONE_MORE_PAGES = PAGES.filter((p) => !PHONE_PRIMARY.includes(p.id))
+// Phone bottom nav shows four tabs per role. The other pages open from the More tab.
+const OWNER_PHONE_PRIMARY = ['home', 'sell', 'stock', 'alerts']
+const STAFF_PHONE_PRIMARY = ['sell', 'buy', 'stock', 'alerts']
 
 const tabClass = (active) =>
   `flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] font-medium ${active ? 'text-zinc-900' : 'text-zinc-400'}`
 
 function useHashPage() {
   // Sub-routes (#/stock/<id>) and query strings (#/complaints?batch_id=) do not change the page.
-  const read = () => window.location.hash.replace('#/', '').split(/[/?]/)[0] || PAGES[0].id
+  const read = () => window.location.hash.replace('#/', '').split(/[/?]/)[0]
   const [page, setPage] = useState(read)
   useEffect(() => {
     const onHash = () => setPage(read())
@@ -83,7 +87,13 @@ export default function App() {
   }, [])
   useEffect(loadMe, [loadMe, devRole])
 
-  const current = PAGES.find((p) => p.id === pageId) || PAGES[0]
+  const isOwner = me?.role === 'owner'
+  const pages = PAGES.filter((p) => isOwner || !p.ownerOnly)
+  const primaryIds = isOwner ? OWNER_PHONE_PRIMARY : STAFF_PHONE_PRIMARY
+  const phonePrimary = pages.filter((p) => primaryIds.includes(p.id))
+  const phoneMore = pages.filter((p) => !primaryIds.includes(p.id))
+
+  const current = pages.find((p) => p.id === pageId) || pages.find((p) => p.id === (isOwner ? 'home' : 'sell'))
   const Page = current.component
 
   // Stock changes on every page (buys, sales, wastage), so the banner refreshes on each page change.
@@ -93,7 +103,7 @@ export default function App() {
     reloadExpiry()
   }, [pageId, reloadExpiry])
   const alertsNeedAttention = (expiry.totals.counts?.expired ?? 0) + (expiry.totals.counts?.final ?? 0) > 0
-  const moreActive = PHONE_MORE_PAGES.some((p) => p.id === current.id)
+  const moreActive = phoneMore.some((p) => p.id === current.id)
 
   return (
     <div className="min-h-dvh md:flex">
@@ -103,7 +113,7 @@ export default function App() {
           <p className="text-xs text-zinc-500">Shop manager</p>
         </div>
         <nav className="space-y-1">
-          {PAGES.map((page) => (
+          {pages.map((page) => (
             <NavLink key={page.id} page={page} active={page.id === current.id} />
           ))}
         </nav>
@@ -148,7 +158,7 @@ export default function App() {
       </div>
 
       <nav className="fixed inset-x-0 bottom-0 z-10 flex border-t border-zinc-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
-        {PHONE_PRIMARY_PAGES.map((page) => (
+        {phonePrimary.map((page) => (
           <NavLink key={page.id} page={page} active={page.id === current.id} compact badge={page.id === 'alerts' && alertsNeedAttention} />
         ))}
         <button type="button" onClick={() => setMoreOpen(true)} aria-current={moreActive ? 'page' : undefined} className={tabClass(moreActive)}>
@@ -158,7 +168,7 @@ export default function App() {
       </nav>
       <Sheet open={moreOpen} onClose={() => setMoreOpen(false)} title="More">
         <nav className="space-y-1">
-          {PHONE_MORE_PAGES.map((page) => {
+          {phoneMore.map((page) => {
             const Icon = page.icon
             const active = page.id === current.id
             return (
