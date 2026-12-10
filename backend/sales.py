@@ -7,7 +7,7 @@ from typing import Any
 
 from boto3.dynamodb.conditions import Attr
 
-from backend import db, items, purchases, validate
+from backend import db, expiry, items, purchases, validate
 from backend.web import ApiError, Event, Response, User, current_user, json_body, json_response, path_param, require_owner
 
 ENTITY = "SALE"
@@ -62,14 +62,20 @@ def _line(entry: dict[str, Any], line_no: int) -> dict[str, Any]:
 
 
 def _allocate(lines: list[dict[str, Any]]) -> None:
-    """SELL-5: fill each line from the oldest batches first. Raises 409 before any write when stock is short."""
+    """SELL-5: fill each line from the oldest batches first. Expired batches are skipped (EXP-5).
+    Raises 409 before any write when stock is short."""
     pools: dict[tuple[str, str], list[dict[str, Any]]] = {}
     taken: Counter[str] = Counter()  # packs this sale already takes from each batch
+    day = expiry.today()
     for line in lines:
         key = (line["item_id"], line["pack_size"])
         if key not in pools:
             pools[key] = purchases.open_batches(*key)
-        free = [(batch["id"], int(batch["quantity_left"]) - taken[batch["id"]]) for batch in pools[key]]
+        free = [
+            (batch["id"], int(batch["quantity_left"]) - taken[batch["id"]])
+            for batch in pools[key]
+            if expiry.is_sellable(batch["expiry_date"], day)
+        ]
         free = [(batch_id, left) for batch_id, left in free if left > 0]
         available = sum(left for _, left in free)
         if line["quantity"] > available:
@@ -224,16 +230,27 @@ def void_sale(event: Event) -> Response:
 
 
 def stock(event: Event) -> Response:
-    """SELL-7, STOCK-2: packs left per item and pack size over live batches, and the items that are low or out."""
+    """SELL-7, STOCK-2, EXP-5: sellable packs left per item and pack size, expired packs kept apart, and the items that are low or out."""
     current_user(event)
+    day = expiry.today()
     condition = Attr("deleted").eq(False) & Attr("quantity_left").gt(0)
-    rows = db.scan_all(purchases.BATCH, fields=("item_id", "pack_size", "quantity_left"), condition=condition)
+    rows = db.scan_all(
+        purchases.BATCH, fields=("item_id", "pack_size", "quantity_left", "expiry_date"), condition=condition
+    )
     packs: Counter[tuple[str, str]] = Counter()
-    per_item: Counter[str] = Counter()
+    expired: Counter[tuple[str, str]] = Counter()
+    per_item: Counter[str] = Counter()  # sellable packs only: the low-stock rule uses these
     for row in rows:
-        packs[(row["item_id"], row["pack_size"])] += int(row["quantity_left"])
-        per_item[row["item_id"]] += int(row["quantity_left"])
-    body = [{"item_id": i, "pack_size": p, "packs_left": n} for (i, p), n in sorted(packs.items())]
+        key, left = (row["item_id"], row["pack_size"]), int(row["quantity_left"])
+        if expiry.is_sellable(row["expiry_date"], day):
+            packs[key] += left
+            per_item[row["item_id"]] += left
+        else:
+            expired[key] += left
+    body = [
+        {"item_id": i, "pack_size": p, "packs_left": packs[(i, p)], "expired_packs": expired[(i, p)]}
+        for (i, p) in sorted(packs.keys() | expired.keys())
+    ]
     low = []
     for item in db.scan_all(items.ENTITY, fields=("id", "active", "low_stock_threshold")):
         left, threshold = per_item[item["id"]], int(item["low_stock_threshold"])

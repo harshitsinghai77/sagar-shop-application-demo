@@ -53,6 +53,8 @@ class ShopStack(cdk.Stack):
         sales_table = entity_table("SalesTable", "sales")
         # Wastage: one row per loss or stock count, per batch. A void is a Put with deleted=true.
         wastage_table = entity_table("WastageTable", "wastage")
+        # Complaints: one row per customer complaint. Resolved, never deleted; edits are Puts with a version guard.
+        complaints_table = entity_table("ComplaintsTable", "complaints")
         audit_table = dynamodb.TableV2(
             self,
             "AuditTable",
@@ -111,6 +113,7 @@ class ShopStack(cdk.Stack):
                 "BATCHES_TABLE": batches_table.table_name,
                 "SALES_TABLE": sales_table.table_name,
                 "WASTE_TABLE": wastage_table.table_name,
+                "COMPLAINTS_TABLE": complaints_table.table_name,
                 "AUDIT_TABLE": audit_table.table_name,
             },
         )
@@ -125,6 +128,7 @@ class ShopStack(cdk.Stack):
                     purchases_table.table_arn,
                     sales_table.table_arn,
                     wastage_table.table_arn,
+                    complaints_table.table_arn,
                 ],
             )
         )
@@ -223,6 +227,7 @@ class ShopStack(cdk.Stack):
             "BatchesTableName": batches_table.table_name,
             "SalesTableName": sales_table.table_name,
             "WastageTableName": wastage_table.table_name,
+            "ComplaintsTableName": complaints_table.table_name,
             "AuditTableName": audit_table.table_name,
             "UserPoolId": user_pool.user_pool_id,
             "UserPoolClientId": client.user_pool_client_id,
