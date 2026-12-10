@@ -1,12 +1,16 @@
 """Input validation at the Lambda boundary. Each helper raises ApiError(400) with a readable message."""
 
 import re
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from http import HTTPStatus
 from typing import Any
 
+from backend import db
 from backend.web import CONFLICT_MESSAGE, ApiError
+
+MAX_FUTURE = timedelta(minutes=10)
+MAX_RANGE_DAYS = 366
 
 
 def _bad(message: str) -> ApiError:
@@ -92,3 +96,57 @@ def phone(body: dict[str, Any], key: str) -> str:
     if value and not PHONE.match(value):
         raise _bad(f"{key} must be a phone number")
     return value
+
+
+def _utc_text(moment: datetime) -> str:
+    return moment.astimezone(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def moment(body: dict[str, Any], key: str, *, max_past: timedelta) -> str:
+    """A date and time with a time zone, stored as UTC ISO text. Missing means now (BUY-5, SELL-6)."""
+    now = datetime.now(UTC)
+    raw = body.get(key)
+    if raw in (None, ""):
+        return _utc_text(now)
+    if not isinstance(raw, str):
+        raise _bad(f"{key} must be a date and time as text")
+    try:
+        value = datetime.fromisoformat(raw)
+    except ValueError:
+        raise _bad(f"{key} must look like 2026-12-09T09:00:00+05:30") from None
+    if value.tzinfo is None:
+        raise _bad(f"{key} needs a time zone, for example ...Z or ...+05:30")
+    value = value.astimezone(UTC)
+    if value > now + MAX_FUTURE:
+        raise _bad(f"{key} can't be more than 10 minutes in the future")
+    if value < now - max_past:
+        raise _bad(f"{key} can't be more than {max_past.days} days in the past")
+    return _utc_text(value)
+
+
+def flag(query: dict[str, str], key: str) -> bool:
+    raw = query.get(key, "false")
+    if raw not in ("true", "false"):
+        raise _bad(f"{key} must be true or false")
+    return raw == "true"
+
+
+def query_version(query: dict[str, str]) -> int:
+    """The version a delete must name, sent as ?version=N."""
+    raw = query.get("version", "")
+    if not (raw.isascii() and raw.isdigit() and len(raw) <= 9):
+        raise _bad("version is required, sent as ?version=N")
+    return int(raw)
+
+
+def date_range(query: dict[str, str], *, default_days: int) -> tuple[str, str]:
+    """IST dates, both ends inclusive. Without 'from', the range is default_days ending at 'to' (today if omitted)."""
+    end = iso_date(query, "to", required=False) or db.ist_date(db.now_iso())
+    start = iso_date(query, "from", required=False)
+    if start is None:
+        start = (date.fromisoformat(end) - timedelta(days=default_days - 1)).isoformat()
+    if start > end:
+        raise _bad("from must be on or before to")
+    if (date.fromisoformat(end) - date.fromisoformat(start)).days + 1 > MAX_RANGE_DAYS:
+        raise _bad(f"the date range can be at most {MAX_RANGE_DAYS} days")
+    return start, end

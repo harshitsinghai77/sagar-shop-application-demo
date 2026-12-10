@@ -28,6 +28,7 @@ TABLE_ENV = {
     "VENDOR": "VENDORS_TABLE",
     "PURCHASE": "PURCHASES_TABLE",
     "BATCH": "BATCHES_TABLE",
+    "SALE": "SALES_TABLE",
     "AUDIT": "AUDIT_TABLE",
 }
 IST = timezone(timedelta(hours=5, minutes=30))  # India has no DST, so a fixed offset is exact.

@@ -63,8 +63,9 @@ Verify UI changes with `npm run dev` and the frontend-ui-agent (Brave MCP). Do n
 
 ## Testing and review rules
 
-- No pytest and no committed test suites for now.
-- Verify each change with a small script under `scripts/` that exercises one behavior. Throwaway scripts need no review and can be written freely.
+- Write no test cases for now, backend or frontend: no pytest, no jest, no long test scripts.
+- Verify each change with one short run of the real code (a small script under `scripts/` or a quick API call). Throwaway scripts need no review.
+- The shell is Windows PowerShell. Do not use Unix commands such as `head`, `tail`, `grep` or `cat`. Use `Select-Object -First`, `Select-String` and `Get-Content`.
 - Code review (sub-agent) covers only the Lambda code in `backend/` and the stack in `infra/`. Do not review scripts.
 
 ## Git workflow

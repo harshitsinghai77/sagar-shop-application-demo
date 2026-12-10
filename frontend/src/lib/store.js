@@ -59,3 +59,29 @@ const adjustUnpaid = (totals, before, after) =>
   totals.unpaid_total_paise === undefined ? totals : { ...totals, unpaid_total_paise: totals.unpaid_total_paise - unpaidOf(before) + unpaidOf(after) }
 
 export const usePurchases = createCollection('/purchases', 'purchases', (a, b) => b.arrived_at.localeCompare(a.arrived_at), adjustUnpaid)
+
+export const useStock = createCollection('/stock', 'stock', (a, b) => a.item_id.localeCompare(b.item_id) || a.pack_size.localeCompare(b.pack_size))
+
+// Sales depend on the day and the owner's filter, so they cannot use createCollection. One cached list is kept.
+// After a save or void, reload() refetches the list; totals change with the filter, so no upsert.
+const salesStore = createStore({ key: '', data: null, totals: null, error: '' })
+collections.push(() => salesStore.set({ key: '', data: null, totals: null, error: '' }))
+
+function fetchSales(day, discounted) {
+  const key = `${day}|${discounted}`
+  const isCurrent = () => salesStore.get().key === key
+  salesStore.set((s) => (s.key === key ? s : { key, data: null, totals: null, error: '' }))
+  api(`/sales?from=${day}&to=${day}&discounted=${discounted}`)
+    .then(({ sales, totals }) => isCurrent() && salesStore.set({ key, data: sales, totals, error: '' }))
+    .catch((err) => isCurrent() && salesStore.set({ key, data: null, totals: null, error: err.message }))
+}
+
+export function useSales(day, discounted) {
+  const key = `${day}|${discounted}`
+  const snapshot = useStore(salesStore)
+  useEffect(() => {
+    if (snapshot.key !== key) fetchSales(day, discounted)
+  }, [key, snapshot.key, day, discounted])
+  const current = snapshot.key === key ? snapshot : { data: null, totals: null, error: '' }
+  return { ...current, reload: () => fetchSales(day, discounted) }
+}

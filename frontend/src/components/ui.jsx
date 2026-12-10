@@ -170,6 +170,21 @@ export function Sheet({ open, onClose, title, children, footer }) {
   )
 }
 
+/** Short confirmation above the bottom nav. Clears itself after a few seconds. */
+export function Toast({ message, onDone }) {
+  useEffect(() => {
+    if (!message) return
+    const timer = setTimeout(onDone, 3500)
+    return () => clearTimeout(timer)
+  }, [message, onDone])
+  if (!message) return null
+  return (
+    <div role="status" className="fixed inset-x-4 bottom-24 z-30 mx-auto max-w-sm rounded-xl bg-zinc-900 px-4 py-3 text-center text-sm font-medium text-white shadow-lg md:bottom-6">
+      {message}
+    </div>
+  )
+}
+
 export function Spinner() {
   return <div className="mx-auto my-12 size-6 animate-spin rounded-full border-2 border-zinc-200 border-t-zinc-900" role="status" aria-label="Loading" />
 }

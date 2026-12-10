@@ -15,6 +15,9 @@ export const toRupeesText = (paise) => (paise % 100 === 0 ? String(paise / 100) 
 const dateTime = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
 export const formatDateTime = (iso) => dateTime.format(new Date(iso))
 
+const clock = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' })
+export const formatTime = (iso) => clock.format(new Date(iso))
+
 export const todayIST = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
 
 const IST_OFFSET_MS = (5 * 60 + 30) * 60 * 1000
@@ -40,4 +43,5 @@ const day = new Intl.DateTimeFormat('en-IN', { timeZone: 'UTC', day: 'numeric', 
 export const formatDay = (date) => day.format(new Date(`${date}T00:00:00Z`))
 
 export const PAYMENT_LABELS = { on_delivery: 'Pay on delivery', credit: 'Credit', paid: 'Paid', unpaid: 'Unpaid' }
+export const PAYMENT_MODE_LABELS = { cash: 'Cash', upi: 'UPI', card: 'Card' }
 export const PACK_LABELS = { '250g': '250 g', '500g': '500 g', '1kg': '1 kg', '2kg': '2 kg', '5kg': '5 kg', piece: 'Piece' }

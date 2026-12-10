@@ -49,6 +49,8 @@ class ShopStack(cdk.Stack):
         # Batches: one row per purchase line, keyed by id like every entity table. Finding one
         # item and pack size's stock is a scan with a filter (see backend/purchases.py).
         batches_table = entity_table("BatchesTable", "batches")
+        # Sales: one row per bill. A void is a Put with deleted=true, so the Lambda never deletes sales.
+        sales_table = entity_table("SalesTable", "sales")
         audit_table = dynamodb.TableV2(
             self,
             "AuditTable",
@@ -105,15 +107,16 @@ class ShopStack(cdk.Stack):
                 "VENDORS_TABLE": vendors_table.table_name,
                 "PURCHASES_TABLE": purchases_table.table_name,
                 "BATCHES_TABLE": batches_table.table_name,
+                "SALES_TABLE": sales_table.table_name,
                 "AUDIT_TABLE": audit_table.table_name,
             },
         )
-        # Items, vendors and buys: no DeleteItem, and no BatchWriteItem, which would skip the audit
+        # Items, vendors, buys and sales: no DeleteItem, and no BatchWriteItem, which would skip the audit
         # transaction (AUD-1, AUD-2). Nothing is hard-deleted.
         function.add_to_role_policy(
             iam.PolicyStatement(
                 actions=["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Scan"],
-                resources=[items_table.table_arn, vendors_table.table_arn, purchases_table.table_arn],
+                resources=[items_table.table_arn, vendors_table.table_arn, purchases_table.table_arn, sales_table.table_arn],
             )
         )
         # Only items use a ConditionCheck (a merge checks the target item inside the transaction).
@@ -209,6 +212,7 @@ class ShopStack(cdk.Stack):
             "VendorsTableName": vendors_table.table_name,
             "PurchasesTableName": purchases_table.table_name,
             "BatchesTableName": batches_table.table_name,
+            "SalesTableName": sales_table.table_name,
             "AuditTableName": audit_table.table_name,
             "UserPoolId": user_pool.user_pool_id,
             "UserPoolClientId": client.user_pool_client_id,
