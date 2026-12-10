@@ -30,6 +30,7 @@ for _env, _name in {
     "SALES_TABLE": "sales",
     "WASTE_TABLE": "wastage",
     "AUDIT_TABLE": "audit",
+    "COMPLAINTS_TABLE": "complaints",
 }.items():
     os.environ.setdefault(_env, f"gujarati-sweets-{_name}")
 

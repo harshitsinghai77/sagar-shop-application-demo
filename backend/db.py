@@ -31,6 +31,7 @@ TABLE_ENV = {
     "SALE": "SALES_TABLE",
     "WASTE": "WASTE_TABLE",
     "AUDIT": "AUDIT_TABLE",
+    "COMPLAINT": "COMPLAINTS_TABLE",
 }
 IST = timezone(timedelta(hours=5, minutes=30))  # India has no DST, so a fixed offset is exact.
 
@@ -129,6 +130,51 @@ def save_with_audit(
             "ExpressionAttributeNames": {"#v": "version"},
             "ExpressionAttributeValues": {":expected": old["version"]},
         }
+    entity_put = {"Put": {"TableName": table(kind).name, "Item": item, **condition}}
+    _commit(kind, item, at, action, actor, old, entity_put, extra, extra_conflict)
+    return item
+
+
+def update_with_audit(*, kind: str, old: dict[str, Any], changes: dict[str, Any], actor: str, action: str) -> dict[str, Any]:
+    """Set some fields of an entity in place, plus its audit records, in one transaction.
+
+    Unlike save_with_audit this is an Update, not a Put, so a stale copy read earlier can't undo
+    fields other writers changed since (e.g. quantity_left). Fails if the entity was deleted.
+    """
+    at = now_iso()
+    item = {**old, **changes, "version": int(old["version"]) + 1}
+    names = {f"#f{i}": field for i, field in enumerate(changes)} | {"#ver": "version", "#del": "deleted"}
+    values = {f":f{i}": value for i, value in enumerate(changes.values())} | {":one": 1, ":no": False}
+    set_parts = [f"#f{i} = :f{i}" for i in range(len(changes))]
+    entity_update = {
+        "Update": {
+            "TableName": table(kind).name,
+            "Key": {"id": old["id"]},
+            "UpdateExpression": "SET " + ", ".join(set_parts) + ", #ver = #ver + :one",
+            "ConditionExpression": "#del = :no",
+            "ExpressionAttributeNames": names,
+            "ExpressionAttributeValues": values,
+        }
+    }
+    # quantity_left is left out of the audit: a sale may have changed it after our read.
+    audit_new = {k: v for k, v in item.items() if k != "quantity_left"}
+    audit_old = {k: v for k, v in old.items() if k != "quantity_left"}
+    _commit(kind, audit_new, at, action, actor, audit_old, entity_update, None, None)
+    return item
+
+
+def _commit(
+    kind: str,
+    item: dict[str, Any],
+    at: str,
+    action: str,
+    actor: str,
+    old: dict[str, Any] | None,
+    entity_op: dict[str, Any],
+    extra: list[dict[str, Any]] | None,
+    extra_conflict: str | None,
+) -> None:
+    """Run the entity write, two audit Puts and extra items as one TransactWriteItems call."""
     record = {
         "sk": f"{at}#{new_id()}",
         "entity_type": kind,
@@ -147,7 +193,7 @@ def save_with_audit(
         # The resource's client serializes native Python values for us.
         _dynamodb().meta.client.transact_write_items(
             TransactItems=[
-                {"Put": {"TableName": table(kind).name, "Item": item, **condition}},
+                entity_op,
                 {"Put": {"TableName": audit_table, "Item": {"pk": f"{kind}#{item['id']}", **record}, **new_only}},
                 {"Put": {"TableName": audit_table, "Item": {"pk": f"DAY#{ist_date(at)}", **record}, **new_only}},
                 *(extra or []),
@@ -169,7 +215,6 @@ def save_with_audit(
         logger.error("Transaction cancelled on %s %s: %s", kind, item["id"], sorted(map(str, codes)))
         raise
     logger.info("%s %s %s by %s", action, kind, item["id"], actor)
-    return item
 
 
 def update_action(old: dict[str, Any], active: bool) -> str:

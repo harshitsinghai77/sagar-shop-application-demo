@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, devRoleStore } from './api.js'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
-import { BellIcon, BoxIcon, ClockIcon, InboxIcon, LayersIcon, ReceiptIcon, TruckIcon } from './components/icons.jsx'
-import { Segmented, Spinner } from './components/ui.jsx'
+import { BellIcon, BoxIcon, ClockIcon, InboxIcon, LayersIcon, MessageIcon, MoreIcon, ReceiptIcon, TruckIcon } from './components/icons.jsx'
+import ExpiryBanner from './components/ExpiryBanner.jsx'
+import { Segmented, Sheet, Spinner } from './components/ui.jsx'
 import { useStore } from './lib/state.js'
-import { clearCollections } from './lib/store.js'
+import { clearCollections, useExpiry } from './lib/store.js'
 import Activity from './pages/Activity.jsx'
 import Alerts from './pages/Alerts.jsx'
 import Buy from './pages/Buy.jsx'
+import Complaints from './pages/Complaints.jsx'
 import Items from './pages/Items.jsx'
 import Sell from './pages/Sell.jsx'
 import Stock from './pages/Stock.jsx'
@@ -17,14 +19,24 @@ const PAGES = [
   { id: 'sell', label: 'Sell', icon: ReceiptIcon, component: Sell },
   { id: 'buy', label: 'Buy', icon: InboxIcon, component: Buy },
   { id: 'stock', label: 'Stock', icon: LayersIcon, component: Stock },
+  { id: 'complaints', label: 'Complaints', icon: MessageIcon, component: Complaints },
   { id: 'items', label: 'Items', icon: BoxIcon, component: Items },
   { id: 'vendors', label: 'Vendors', icon: TruckIcon, component: Vendors },
   { id: 'alerts', label: 'Alerts', icon: BellIcon, component: Alerts },
   { id: 'activity', label: 'Activity', icon: ClockIcon, component: Activity },
 ]
 
+// Phone bottom nav shows these four tabs. The other pages open from the More tab.
+const PHONE_PRIMARY = ['sell', 'buy', 'stock', 'alerts']
+const PHONE_PRIMARY_PAGES = PAGES.filter((p) => PHONE_PRIMARY.includes(p.id))
+const PHONE_MORE_PAGES = PAGES.filter((p) => !PHONE_PRIMARY.includes(p.id))
+
+const tabClass = (active) =>
+  `flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] font-medium ${active ? 'text-zinc-900' : 'text-zinc-400'}`
+
 function useHashPage() {
-  const read = () => window.location.hash.replace('#/', '').split('/')[0] || PAGES[0].id
+  // Sub-routes (#/stock/<id>) and query strings (#/complaints?batch_id=) do not change the page.
+  const read = () => window.location.hash.replace('#/', '').split(/[/?]/)[0] || PAGES[0].id
   const [page, setPage] = useState(read)
   useEffect(() => {
     const onHash = () => setPage(read())
@@ -34,7 +46,7 @@ function useHashPage() {
   return page
 }
 
-function NavLink({ page, active, compact }) {
+function NavLink({ page, active, compact, badge }) {
   const Icon = page.icon
   return (
     <a
@@ -42,12 +54,16 @@ function NavLink({ page, active, compact }) {
       aria-current={active ? 'page' : undefined}
       className={
         compact
-          ? `flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] font-medium ${active ? 'text-zinc-900' : 'text-zinc-400'}`
+          ? tabClass(active)
           : `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium ${active ? 'bg-zinc-100 text-zinc-900' : 'text-zinc-500 hover:bg-zinc-50 hover:text-zinc-900'}`
       }
     >
-      <Icon className={compact ? 'size-6' : 'size-5'} />
+      <span className="relative flex">
+        <Icon className={compact ? 'size-6' : 'size-5'} />
+        {badge && <span className="absolute -top-0.5 -right-1 size-2.5 rounded-full bg-red-500 ring-2 ring-white" />}
+      </span>
       {page.label}
+      {badge && <span className="sr-only">, needs attention</span>}
     </a>
   )
 }
@@ -56,6 +72,7 @@ export default function App() {
   const pageId = useHashPage()
   const [me, setMe] = useState(null)
   const [error, setError] = useState('')
+  const [moreOpen, setMoreOpen] = useState(false)
 
   const devRole = useStore(devRoleStore)
   const loadMe = useCallback(() => {
@@ -68,6 +85,15 @@ export default function App() {
 
   const current = PAGES.find((p) => p.id === pageId) || PAGES[0]
   const Page = current.component
+
+  // Stock changes on every page (buys, sales, wastage), so the banner refreshes on each page change.
+  const expiry = useExpiry()
+  const reloadExpiry = expiry.reload
+  useEffect(() => {
+    reloadExpiry()
+  }, [pageId, reloadExpiry])
+  const alertsNeedAttention = (expiry.totals.counts?.expired ?? 0) + (expiry.totals.counts?.final ?? 0) > 0
+  const moreActive = PHONE_MORE_PAGES.some((p) => p.id === current.id)
 
   return (
     <div className="min-h-dvh md:flex">
@@ -103,6 +129,7 @@ export default function App() {
           </div>
         )}
         <main className="mx-auto max-w-4xl px-4 py-5 md:px-8 md:py-8">
+          <ExpiryBanner />
           {error ? (
             <p className="text-sm text-red-600">
               Could not reach the server: {error}{' '}
@@ -121,10 +148,34 @@ export default function App() {
       </div>
 
       <nav className="fixed inset-x-0 bottom-0 z-10 flex border-t border-zinc-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
-        {PAGES.map((page) => (
-          <NavLink key={page.id} page={page} active={page.id === current.id} compact />
+        {PHONE_PRIMARY_PAGES.map((page) => (
+          <NavLink key={page.id} page={page} active={page.id === current.id} compact badge={page.id === 'alerts' && alertsNeedAttention} />
         ))}
+        <button type="button" onClick={() => setMoreOpen(true)} aria-current={moreActive ? 'page' : undefined} className={tabClass(moreActive)}>
+          <MoreIcon className="size-6" />
+          More
+        </button>
       </nav>
+      <Sheet open={moreOpen} onClose={() => setMoreOpen(false)} title="More">
+        <nav className="space-y-1">
+          {PHONE_MORE_PAGES.map((page) => {
+            const Icon = page.icon
+            const active = page.id === current.id
+            return (
+              <a
+                key={page.id}
+                href={`#/${page.id}`}
+                onClick={() => setMoreOpen(false)}
+                aria-current={active ? 'page' : undefined}
+                className={`flex min-h-11 items-center gap-3 rounded-lg px-3 py-3 text-base font-medium ${active ? 'bg-zinc-100 text-zinc-900' : 'text-zinc-700 hover:bg-zinc-50'}`}
+              >
+                <Icon className="size-5" />
+                {page.label}
+              </a>
+            )
+          })}
+        </nav>
+      </Sheet>
     </div>
   )
 }

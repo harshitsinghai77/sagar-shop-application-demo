@@ -6,7 +6,7 @@ from datetime import date
 from http import HTTPStatus
 from typing import Any
 
-from backend import db, items, purchases, sales, vendors, wastage
+from backend import complaints, db, expiry, items, purchases, sales, vendors, wastage
 from backend.web import ApiError, Event, Response, User, current_user, json_response, path_param
 
 logging.getLogger().setLevel(logging.INFO)
@@ -17,8 +17,10 @@ AUDITED_ENTITIES = {
     "item": items.ENTITY,
     "vendor": vendors.ENTITY,
     "purchase": purchases.ENTITY,
+    "batch": purchases.BATCH,
     "sale": sales.ENTITY,
     "waste": wastage.ENTITY,
+    "complaint": complaints.ENTITY,
 }
 
 
@@ -35,9 +37,12 @@ def me(event: Event) -> Response:
 
 
 def _for_user(user: User, records: list[dict]) -> list[dict]:
-    """Buy and wastage audit records hold cost fields in old and new, so staff get them with costs removed."""
+    """Buy, batch and wastage audit records hold cost fields in old and new, so staff get them with costs removed."""
     return [
-        purchases.for_user(user, r) if r["entity_type"] in (purchases.ENTITY, wastage.ENTITY) else r for r in records
+        purchases.for_user(user, r)
+        if r["entity_type"] in (purchases.ENTITY, purchases.BATCH, wastage.ENTITY)
+        else r
+        for r in records
     ]
 
 
@@ -89,6 +94,14 @@ ROUTES: dict[str, Handler] = {
     "GET /api/wastage": wastage.list_wastage,
     "GET /api/wastage/{id}": wastage.get_wastage,
     "DELETE /api/wastage/{id}": wastage.void_wastage,
+    "GET /api/expiry": expiry.expiry_alerts,
+    "PUT /api/batches/{id}/discount": expiry.set_discount,
+    # Declared before /api/complaints/{id} so the router matches "batches" as a literal path.
+    "GET /api/complaints/batches": complaints.complaint_batches,
+    "POST /api/complaints": complaints.create_complaint,
+    "GET /api/complaints": complaints.list_complaints,
+    "GET /api/complaints/{id}": complaints.get_complaint,
+    "PUT /api/complaints/{id}": complaints.update_complaint,
 }
 
 

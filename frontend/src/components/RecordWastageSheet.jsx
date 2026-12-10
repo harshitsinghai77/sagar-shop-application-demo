@@ -41,10 +41,10 @@ function WastedAt({ value, onChange }) {
   )
 }
 
-/** WASTE-1 to WASTE-4. Staff and owner both record wastage. The owner also sees its loss value as they type. */
-export default function RecordWastageSheet({ batch, item, isOwner, onClose, onSaved }) {
-  const [quantity, setQuantity] = useState(1)
-  const [reason, setReason] = useState(null)
+/** WASTE-1 to WASTE-4. Staff and owner both record wastage. The owner also sees its loss value as they type. initialReason and initialQuantity preset the form for Move to wastage. */
+export default function RecordWastageSheet({ batch, item, isOwner, onClose, onSaved, initialReason = null, initialQuantity = 1 }) {
+  const [quantity, setQuantity] = useState(initialQuantity)
+  const [reason, setReason] = useState(initialReason)
   const [reasonMissing, setReasonMissing] = useState(false)
   const [note, setNote] = useState('')
   const [wastedAt, setWastedAt] = useState(null)

@@ -10,7 +10,7 @@ import { ChevronIcon } from './icons.jsx'
 import { Field, Input, Select, Textarea, Toggle } from './ui.jsx'
 import { toPaise, toRupeesText } from '../lib/format.js'
 
-const PHONE = /^\+?[0-9 ]{7,15}$/
+export const PHONE = /^\+?[0-9 ]{7,15}$/
 
 /** Form state from a saved record (or defaults for a new one). Numbers and money are kept as text while editing. */
 export function initialValues(schema, record) {

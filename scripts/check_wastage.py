@@ -96,7 +96,7 @@ try:
     assert batch_left(batch["id"]) == 4
     assert item["id"] in stock()["low"], "4 is at or below the threshold of 5"
     rows = [r for r in stock()["stock"] if r["item_id"] == item["id"]]
-    assert rows == [{"item_id": item["id"], "pack_size": "500g", "packs_left": 4}], rows
+    assert rows == [{"item_id": item["id"], "pack_size": "500g", "packs_left": 4, "expired_packs": 0}], rows
 
     # 4. The list: owner sees loss and staff sees no loss anywhere in the response.
     status, owner_list = call("GET /api/wastage")

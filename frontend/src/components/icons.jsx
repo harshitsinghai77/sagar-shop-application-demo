@@ -74,6 +74,18 @@ export const LayersIcon = (p) => (
     <path d="m3 13 9 5 9-5" />
   </Icon>
 )
+export const MessageIcon = (p) => (
+  <Icon {...p}>
+    <path d="M4 5h16v11H9l-5 4V5Z" />
+  </Icon>
+)
+export const MoreIcon = (p) => (
+  <Icon {...p}>
+    <circle cx="5" cy="12" r="1" />
+    <circle cx="12" cy="12" r="1" />
+    <circle cx="19" cy="12" r="1" />
+  </Icon>
+)
 export const BellIcon = (p) => (
   <Icon {...p}>
     <path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15L6 16Z" />

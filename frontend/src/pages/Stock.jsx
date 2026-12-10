@@ -7,7 +7,7 @@ import WastageSheet from '../components/WastageSheet.jsx'
 import WastageTab from '../components/WastageTab.jsx'
 import { Badge, EmptyState, Notice, PageHeader, SearchInput, Segmented, Spinner, Toast } from '../components/ui.jsx'
 import { PACK_LABELS } from '../lib/format.js'
-import { useItems, useStock, useWastage } from '../lib/store.js'
+import { useItems, useStock, useWastage, useExpiry } from '../lib/store.js'
 
 /** `#/stock/<item_id>` opens that item's stock sheet. Alerts links use this. */
 const readHashItemId = () => window.location.hash.match(/^#\/stock\/([^/]+)/)?.[1] ?? null
@@ -21,9 +21,9 @@ function SummaryChip({ label, value, tone }) {
   )
 }
 
-/** One active item: pack chips with packs left, and a Low or Out badge when needed. */
+/** One active item: pack chips with packs left, expired packs shown apart, and a Low or Out badge when needed. */
 function ItemCard({ row, packsOf }) {
-  const { item, status } = row
+  const { item, status, expired } = row
   return (
     <li>
       <a href={`#/stock/${item.id}`} className="flex items-center gap-3 px-4 py-3.5 hover:bg-zinc-50">
@@ -32,6 +32,7 @@ function ItemCard({ row, packsOf }) {
             <p className="font-medium">{item.name}</p>
             {status === 'low' && <Badge tone="amber">Low</Badge>}
             {status === 'out' && <Badge tone="red">Out</Badge>}
+            {expired > 0 && <Badge tone="red">{expired} expired</Badge>}
           </div>
           <p className="mt-0.5 text-xs text-zinc-500">{item.category}</p>
           <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -57,11 +58,12 @@ export default function Stock({ me }) {
   const items = useItems()
   const stock = useStock()
   const wastage = useWastage()
+  const expiry = useExpiry()
   const [tab, setTab] = useState('stock')
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('all')
   const [openId, setOpenId] = useState(readHashItemId)
-  const [action, setAction] = useState(null) // { kind: 'waste' | 'count', batch, item }
+  const [action, setAction] = useState(null) // { kind: 'waste' | 'count', batch, item, preset }
   const [openWasteId, setOpenWasteId] = useState(null)
   const [rev, setRev] = useState(0) // bumps after a stock change so the open stock sheet refetches its batches
   const [toast, setToast] = useState('')
@@ -85,13 +87,17 @@ export default function Stock({ me }) {
   const rows = useMemo(() => {
     const low = new Set(stock.totals.low ?? [])
     const totals = new Map()
-    for (const s of stock.data ?? []) totals.set(s.item_id, (totals.get(s.item_id) ?? 0) + s.packs_left)
+    const expired = new Map()
+    for (const s of stock.data ?? []) {
+      totals.set(s.item_id, (totals.get(s.item_id) ?? 0) + s.packs_left)
+      expired.set(s.item_id, (expired.get(s.item_id) ?? 0) + (s.expired_packs ?? 0))
+    }
     return (items.data ?? [])
       .filter((item) => item.active && !item.merged_into)
       .map((item) => {
         const total = totals.get(item.id) ?? 0
         const status = total === 0 ? 'out' : low.has(item.id) ? 'low' : 'ok'
-        return { item, total, status }
+        return { item, total, status, expired: expired.get(item.id) ?? 0 }
       })
   }, [items.data, stock.data, stock.totals])
 
@@ -118,6 +124,7 @@ export default function Stock({ me }) {
   function changed() {
     stock.reload()
     wastage.reload()
+    expiry.reload()
     setRev((n) => n + 1)
   }
 
@@ -179,7 +186,7 @@ export default function Stock({ me }) {
           isOwner={isOwner}
           rev={rev}
           onClose={closeStock}
-          onRecord={(batch) => setAction({ kind: 'waste', batch, item: openItem })}
+          onRecord={(batch, preset) => setAction({ kind: 'waste', batch, item: openItem, preset })}
           onCount={(batch) => setAction({ kind: 'count', batch, item: openItem })}
         />
       )}
@@ -189,6 +196,8 @@ export default function Stock({ me }) {
           batch={action.batch}
           item={action.item}
           isOwner={isOwner}
+          initialReason={action.preset?.reason ?? null}
+          initialQuantity={action.preset?.quantity ?? 1}
           onClose={() => setAction(null)}
           onSaved={(message) => {
             setAction(null)

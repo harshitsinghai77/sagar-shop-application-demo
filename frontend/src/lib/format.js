@@ -55,3 +55,11 @@ export const WASTE_REASON_LABELS = {
   count_difference: 'Stock count difference',
 }
 export const packWord = (n) => (n === 1 ? 'pack' : 'packs')
+
+/** Days left (negative once expired) as text: "Expired 1 day ago", "Expires tomorrow", "3 days left". */
+export function expiryText(days) {
+  if (days < 0) return `Expired ${-days} ${-days === 1 ? 'day' : 'days'} ago`
+  if (days === 0) return 'Expires today'
+  if (days === 1) return 'Expires tomorrow'
+  return `${days} days left`
+}
