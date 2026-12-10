@@ -4,7 +4,7 @@ import { actionLabel, ChangeList } from '../components/History.jsx'
 import { EmptyState, Input, Notice, PageHeader, Spinner } from '../components/ui.jsx'
 import { formatDateTime, todayIST } from '../lib/format.js'
 
-const KIND_LABELS = { ITEM: 'Item', VENDOR: 'Vendor' }
+const KIND_LABELS = { ITEM: 'Item', VENDOR: 'Vendor', PURCHASE: 'Buy' }
 
 /** AUD-3: every change made on one day, newest first. Read-only for everyone. */
 export default function Activity() {
@@ -36,7 +36,7 @@ export default function Activity() {
               <div className="flex items-baseline justify-between gap-3">
                 <p className="text-sm">
                   <span className="font-medium">{record.actor}</span> {actionLabel(record.action).toLowerCase()} {KIND_LABELS[record.entity_type]?.toLowerCase()}{' '}
-                  <span className="font-medium">{record.new?.name || record.old?.name}</span>
+                  <span className="font-medium">{record.new?.name || record.old?.name || record.new?.vendor_name || record.old?.vendor_name}</span>
                 </p>
                 <time className="shrink-0 text-xs text-zinc-500">{formatDateTime(record.at)}</time>
               </div>

@@ -21,7 +21,13 @@ from typing import Any
 import boto3
 
 boto3.setup_default_session(profile_name=os.environ.get("AWS_PROFILE", "personal-dev"), region_name="us-east-1")
-for _env, _name in {"ITEMS_TABLE": "items", "VENDORS_TABLE": "vendors", "AUDIT_TABLE": "audit"}.items():
+for _env, _name in {
+    "ITEMS_TABLE": "items",
+    "VENDORS_TABLE": "vendors",
+    "PURCHASES_TABLE": "purchases",
+    "BATCHES_TABLE": "batches",
+    "AUDIT_TABLE": "audit",
+}.items():
     os.environ.setdefault(_env, f"gujarati-sweets-{_name}")
 
 from backend.app import ROUTES, lambda_handler  # noqa: E402

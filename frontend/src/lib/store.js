@@ -7,25 +7,34 @@ const collections = []
 /**
  * Session cache for a list endpoint. Loads once, shared by every page, survives navigation.
  * After a save, upsert(record) puts the server's response in the cache instead of refetching.
+ * totals holds the other top-level fields of the list response (e.g. unpaid_total_paise).
+ * adjustTotals(totals, before, after) keeps them right after an upsert.
  */
-function createCollection(path, key, sort) {
-  const store = createStore({ data: null, error: '' })
+function createCollection(path, key, sort, adjustTotals = (totals) => totals) {
+  const store = createStore({ data: null, error: '', totals: {} })
   let inFlight = null
 
   function load(force = false) {
     if (inFlight || (store.get().data && !force)) return inFlight
     inFlight = api(path)
-      .then((body) => store.set({ data: [...body[key]].sort(sort), error: '' }))
-      .catch((err) => store.set({ data: null, error: err.message }))
+      .then(({ [key]: rows, ...totals }) => store.set({ data: [...rows].sort(sort), totals, error: '' }))
+      .catch((err) => store.set({ data: null, totals: {}, error: err.message }))
       .finally(() => (inFlight = null))
     return inFlight
   }
 
   function upsert(record) {
-    store.set((s) => (s.data ? { ...s, data: [...s.data.filter((r) => r.id !== record.id), record].sort(sort) } : s))
+    store.set((s) => {
+      if (!s.data) return s
+      const before = s.data.find((r) => r.id === record.id)
+      const rest = s.data.filter((r) => r.id !== record.id)
+      // A deleted record leaves the default list.
+      const data = record.deleted ? rest : [...rest, record].sort(sort)
+      return { ...s, data, totals: adjustTotals(s.totals, before, record.deleted ? undefined : record) }
+    })
   }
 
-  collections.push(() => store.set({ data: null, error: '' }))
+  collections.push(() => store.set({ data: null, error: '', totals: {} }))
 
   return function useCollection() {
     const snapshot = useStore(store)
@@ -43,3 +52,10 @@ const byName = (a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base
 
 export const useItems = createCollection('/items', 'items', byName)
 export const useVendors = createCollection('/vendors', 'vendors', (a, b) => Number(b.is_main) - Number(a.is_main) || byName(a, b))
+
+// Owner-only total. Staff responses have no totals, so nothing is adjusted for them.
+const unpaidOf = (p) => (p && !p.deleted && p.payment_status === 'unpaid' ? p.total_paise ?? 0 : 0)
+const adjustUnpaid = (totals, before, after) =>
+  totals.unpaid_total_paise === undefined ? totals : { ...totals, unpaid_total_paise: totals.unpaid_total_paise - unpaidOf(before) + unpaidOf(after) }
+
+export const usePurchases = createCollection('/purchases', 'purchases', (a, b) => b.arrived_at.localeCompare(a.arrived_at), adjustUnpaid)

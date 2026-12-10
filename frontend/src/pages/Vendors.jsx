@@ -2,9 +2,11 @@ import { useEffect, useState } from 'react'
 import { api } from '../api.js'
 import History from '../components/History.jsx'
 import { ChevronIcon, PhoneIcon, PlusIcon, StarIcon } from '../components/icons.jsx'
+import PurchaseRow from '../components/PurchaseRow.jsx'
 import SchemaForm, { initialValues, toBody } from '../components/SchemaForm.jsx'
 import { Badge, Button, EmptyState, Notice, PageHeader, Segmented, Sheet, Spinner } from '../components/ui.jsx'
 import vendorSchema from '../forms/vendor.json'
+import { addDays, formatRupees, todayIST } from '../lib/format.js'
 import { useVendors } from '../lib/store.js'
 
 function VendorForm({ vendor, onSaved }) {
@@ -33,6 +35,44 @@ function VendorForm({ vendor, onSaved }) {
     </form>
   )
 }
+function VendorPurchases({ vendor, isOwner }) {
+  const [state, setState] = useState({ rows: null, unpaid: undefined, error: '' })
+  useEffect(() => {
+    let live = true
+    const today = todayIST()
+    api(`/purchases?vendor_id=${vendor.id}&from=${addDays(today, -365)}&to=${today}`)
+      .then((body) => live && setState({ rows: body.purchases, unpaid: body.unpaid_total_paise, error: '' }))
+      .catch((err) => live && setState({ rows: null, unpaid: undefined, error: err.message }))
+    return () => {
+      live = false
+    }
+  }, [vendor.id])
+
+  if (state.error) return <Notice>{state.error}</Notice>
+  if (!state.rows) return <Spinner />
+  return (
+    <>
+      {isOwner && state.unpaid !== undefined && (
+        <div className="mb-4 flex items-center justify-between rounded-xl bg-amber-50 px-4 py-3 ring-1 ring-inset ring-amber-200">
+          <span className="text-sm font-medium text-amber-900">Unpaid to {vendor.name}</span>
+          <span className="text-lg font-semibold tabular-nums text-amber-900">{formatRupees(state.unpaid)}</span>
+        </div>
+      )}
+      {state.rows.length === 0 ? (
+        <EmptyState title="No buys in the last year">Buys from this vendor show here.</EmptyState>
+      ) : (
+        <ul className="divide-y divide-zinc-100 overflow-hidden rounded-xl bg-white ring-1 ring-zinc-200">
+          {state.rows.map((purchase) => (
+            <li key={purchase.id}>
+              <PurchaseRow purchase={purchase} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  )
+}
+
 function VendorSheet({ state, isOwner, onClose, onSaved }) {
   const [tab, setTab] = useState('details')
   const vendor = state?.vendor
@@ -58,10 +98,20 @@ function VendorSheet({ state, isOwner, onClose, onSaved }) {
     >
       {vendor && (
         <div className="mb-4">
-          <Segmented options={[{ value: 'details', label: 'Details' }, { value: 'history', label: 'History' }]} value={tab} onChange={setTab} />
+          <Segmented
+            options={[
+              { value: 'details', label: 'Details' },
+              { value: 'purchases', label: 'Purchases' },
+              { value: 'history', label: 'History' },
+            ]}
+            value={tab}
+            onChange={setTab}
+          />
         </div>
       )}
-      {tab === 'history' && vendor ? (
+      {tab === 'purchases' && vendor ? (
+        <VendorPurchases vendor={vendor} isOwner={isOwner} />
+      ) : tab === 'history' && vendor ? (
         <History kind="vendor" id={vendor.id} />
       ) : isOwner ? (
         <VendorForm key={vendor?.id || 'new'} vendor={vendor} onSaved={onSaved} />

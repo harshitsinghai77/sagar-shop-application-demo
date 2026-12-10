@@ -29,15 +29,15 @@ Requirements: BUY-1 to BUY-5, VEND-2, AUD-1, AUD-2, AUD-4. Branch: `feature/m2-b
 | deleted | bool | soft delete (AUD-2) |
 | version, created_*, updated_* | | as in items |
 
-Line: `{ line_no, item_id, item_name, pack_size, quantity, cost_paise, line_total_paise, expiry_date, batch_pk, batch_sk }`.
+Line: `{ line_no, item_id, item_name, pack_size, quantity, cost_paise, line_total_paise, expiry_date, batch_id }`.
 
-### Table `gujarati-sweets-batches` (partition key `pk`, sort key `sk`)
+### Table `gujarati-sweets-batches` (partition key `id`)
 
-- `pk = "<item_id>#<pack_size>"`, `sk = "<arrived_at>#<batch_id>"`. A query on one pk returns that item and pack size's batches oldest first, for oldest-first selling in M3 (SELL-5), with no GSI.
+Owner decision: every entity table has the same schema, partition key `id` only, one entity per table. Finding an item and pack size's batches oldest first (SELL-5) is a scan with a filter, then a sort by `arrived_at` in code. That is fine for a few thousand batches; archive sold-out batches if it grows.
 
 | Field | Notes |
 | --- | --- |
-| pk, sk, id | id is uuid hex |
+| id | uuid hex |
 | item_id, item_name, pack_size | |
 | purchase_id, line_no, vendor_id, vendor_name | links back for complaints and vendor quality later |
 | arrived_at, expiry_date | expiry is an IST date |
@@ -50,7 +50,7 @@ Expiry default (BUY-4): IST date of `arrived_at` plus the item's `shelf_life_day
 
 ## Transactions
 
-- Create: one `TransactWriteItems` with the purchase Put, the two audit Puts (`PURCHASE#<id>` and `DAY#<date>`), and one Put per batch with `attribute_not_exists(pk)`. Use `db.save_with_audit(..., extra=[...])`. At most **40 lines** per buy (DynamoDB allows 100 items per transaction).
+- Create: one `TransactWriteItems` with the purchase Put, the two audit Puts (`PURCHASE#<id>` and `DAY#<date>`), and one Put per batch with `attribute_not_exists(id)`. Use `db.save_with_audit(..., extra=[...])`. At most **40 lines** per buy (DynamoDB allows 100 items per transaction).
 - Delete: purchase updated with `deleted=true`, plus audit records, plus for every batch an Update that sets `deleted=true, quantity_left=0` with the condition `quantity_left = quantity AND deleted = false`. If any batch was already used, the transaction fails and the API returns 409 "Some of this stock was already sold or wasted, so this buy can't be deleted."
 - Header and payment edits: save_with_audit on the purchase only, with a version check.
 
@@ -98,7 +98,7 @@ Body:
 
 ### `GET /api/batches?item_id=…&pack_size=…`
 
-- Returns non-deleted batches with `quantity_left > 0`, oldest first (cost removed for staff).
+- Returns non-deleted batches with `quantity_left > 0`, oldest first (cost removed for staff). Implemented as a filtered scan sorted by `arrived_at`.
 - Without filters, it returns all of them. M4 (stock view) and M5 (expiry alerts) will use this.
 
 ### History

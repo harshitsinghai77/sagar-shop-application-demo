@@ -1,6 +1,7 @@
 """Input validation at the Lambda boundary. Each helper raises ApiError(400) with a readable message."""
 
 import re
+from datetime import date
 from decimal import Decimal
 from http import HTTPStatus
 from typing import Any
@@ -56,6 +57,31 @@ def boolean(body: dict[str, Any], key: str, *, default: bool) -> bool:
     if not isinstance(value, bool):
         raise _bad(f"{key} must be true or false")
     return value
+
+
+def choice(body: dict[str, Any], key: str, options: tuple[str, ...]) -> str:
+    value = body.get(key)
+    if value not in options:
+        raise _bad(f"{key} must be one of {', '.join(options)}")
+    return value
+
+
+DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def iso_date(body: dict[str, Any], key: str, *, required: bool = True) -> str | None:
+    """A calendar date as YYYY-MM-DD. Missing, null or empty is None unless required."""
+    value = body.get(key)
+    if value is None or value == "":
+        if required:
+            raise _bad(f"{key} is required")
+        return None
+    if not isinstance(value, str) or not DATE.fullmatch(value):
+        raise _bad(f"{key} must be a date like 2026-12-19")
+    try:
+        return date.fromisoformat(value).isoformat()
+    except ValueError:
+        raise _bad(f"{key} must be a real date") from None
 
 
 PHONE = re.compile(r"^\+?[0-9 ]{7,15}$")
