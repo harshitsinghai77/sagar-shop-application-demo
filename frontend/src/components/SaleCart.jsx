@@ -109,8 +109,8 @@ function CartLine({ line, left, onChange, onRemove }) {
   )
 }
 
-/** Pack chips for the picked item, each with its standard price and packs left. */
-function PackChoices({ item, packsLeft, onPick }) {
+/** Pack chips for the picked item, each with its standard price, packs left and a Discount tag when marked (EXP-4). */
+function PackChoices({ item, packsLeft, isMarked, onPick }) {
   const allOut = item.pack_sizes.every((p) => packsLeft(item.id, p.size) === 0)
   return (
     <div className="rounded-xl bg-zinc-50 p-3">
@@ -132,7 +132,10 @@ function PackChoices({ item, packsLeft, onPick }) {
               <span className="text-sm font-semibold">
                 {PACK_LABELS[pack.size]} · {formatRupees(pack.price_paise)}
               </span>
-              <span className="text-xs text-zinc-500">{left === 0 ? 'Out of stock' : `${left} left`}</span>
+              <span className="flex flex-wrap items-center gap-1.5 text-xs text-zinc-500">
+                {left === 0 ? 'Out of stock' : `${left} left`}
+                {left > 0 && isMarked(item.id, pack.size) && <Badge tone="amber">Discount</Badge>}
+              </span>
             </button>
           )
         })}
@@ -179,7 +182,7 @@ function SaleTime({ lateAt, onChange }) {
  * The counter cart (SELL-1 to SELL-7). Lines are kept in the browser until saved.
  * packsLeft(itemId, packSize) comes from the stock list. onSaved(sale) runs after a save, refresh() after a stock conflict.
  */
-export default function SaleCart({ items, packsLeft, onSaved, refresh }) {
+export default function SaleCart({ items, packsLeft, isMarked, onSaved, refresh }) {
   const [lines, setLines] = useState([])
   const [text, setText] = useState('')
   const [mode, setMode] = useState(null)
@@ -257,7 +260,7 @@ export default function SaleCart({ items, packsLeft, onSaved, refresh }) {
         <Field label="Add item">
           <Combobox name="item" value={text} onChange={setText} options={options} onSelect={(o) => setText(o.label)} placeholder="Type an item name" />
         </Field>
-        {picked && <PackChoices item={picked} packsLeft={packsLeft} onPick={(pack) => addPack(picked, pack)} />}
+        {picked && <PackChoices item={picked} packsLeft={packsLeft} isMarked={isMarked} onPick={(pack) => addPack(picked, pack)} />}
         {notice && <Notice>{notice}</Notice>}
 
         {lines.length === 0 ? (

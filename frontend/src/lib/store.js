@@ -65,6 +65,12 @@ export const useStock = createCollection('/stock', 'stock', (a, b) => a.item_id.
 // Wastage changes stock, so callers reload useStock too. No upsert: the totals would need recounting.
 export const useWastage = createCollection('/wastage', 'wastage', (a, b) => b.wasted_at.localeCompare(a.wasted_at))
 
+// Expiry alerts (EXP-1 to EXP-3). The API sorts them by urgency, so the comparator keeps that order.
+export const useExpiry = createCollection('/expiry', 'alerts', () => 0)
+
+// Open batches with stock left. Sell reads discount_marked from here; Alerts reads the batch cost for wastage.
+export const useBatches = createCollection('/batches', 'batches', (a, b) => a.arrived_at.localeCompare(b.arrived_at))
+
 // Sales depend on the day and the owner's filter, so they cannot use createCollection. One cached list is kept.
 // After a save or void, reload() refetches the list; totals change with the filter, so no upsert.
 const salesStore = createStore({ key: '', data: null, totals: null, error: '' })

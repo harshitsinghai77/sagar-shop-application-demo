@@ -4,7 +4,7 @@ import SaleSheet from '../components/SaleSheet.jsx'
 import SalesPanel from '../components/SalesPanel.jsx'
 import { Notice, PageHeader, Spinner, Toast } from '../components/ui.jsx'
 import { formatRupees, todayIST } from '../lib/format.js'
-import { useItems, useSales, useStock } from '../lib/store.js'
+import { useExpiry, useItems, useSales, useStock, useBatches } from '../lib/store.js'
 
 /** `#/sell/<id>` opens that sale's sheet. */
 const readHashSaleId = () => window.location.hash.match(/^#\/sell\/([^/]+)/)?.[1] ?? null
@@ -14,6 +14,8 @@ export default function Sell({ me }) {
   const isOwner = me.role === 'owner'
   const items = useItems()
   const stock = useStock()
+  const batches = useBatches()
+  const expiry = useExpiry()
   const [day, setDay] = useState(todayIST)
   const [discountedOnly, setDiscountedOnly] = useState(false)
   const discounted = isOwner && discountedOnly
@@ -31,13 +33,23 @@ export default function Sell({ me }) {
   // Buys add stock too, so the counter fetches stock fresh each time it opens.
   useEffect(() => {
     stock.reload()
+    batches.reload()
   }, [])
 
   const stockMap = useMemo(() => new Map((stock.data ?? []).map((s) => [`${s.item_id}|${s.pack_size}`, s.packs_left])), [stock.data])
   const packsLeft = (itemId, packSize) => stockMap.get(`${itemId}|${packSize}`) ?? 0
 
+  // EXP-4: a pack with a discount-marked batch that is still sellable shows a Discount tag.
+  const markedMap = useMemo(
+    () => new Set((batches.data ?? []).filter((b) => b.discount_marked && b.expiry_date >= todayIST()).map((b) => `${b.item_id}|${b.pack_size}`)),
+    [batches.data],
+  )
+  const isMarked = (itemId, packSize) => markedMap.has(`${itemId}|${packSize}`)
+
   function refresh() {
     stock.reload()
+    batches.reload()
+    expiry.reload()
     sales.reload()
   }
 
@@ -54,7 +66,7 @@ export default function Sell({ me }) {
     <>
       <PageHeader title="Sell" subtitle="Counter sales" />
       <div className="md:grid md:grid-cols-[minmax(0,1fr)_22rem] md:items-start md:gap-6">
-        <SaleCart items={items.data} packsLeft={packsLeft} onSaved={onSaved} refresh={refresh} />
+        <SaleCart items={items.data} packsLeft={packsLeft} isMarked={isMarked} onSaved={onSaved} refresh={refresh} />
         <SalesPanel sales={sales} day={day} onDayChange={setDay} isOwner={isOwner} discounted={discounted} onDiscountedChange={setDiscountedOnly} />
       </div>
       {openId && <SaleSheet key={openId} id={openId} isOwner={isOwner} onClose={() => (window.location.hash = '#/sell')} onChanged={refresh} />}
