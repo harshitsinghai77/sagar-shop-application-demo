@@ -52,6 +52,8 @@ def create_complaint(event: Event) -> Response:
     if item is None:
         raise _bad("item not found")
     purchased_at = validate.moment(body, "purchased_at", max_past=MAX_PAST)
+    if purchased_at > db.now_iso():  # both are UTC ISO strings in the same format, so string order is time order
+        raise _bad("The purchase time can't be in the future.")
     batch_id = validate.text(body, "batch_id", required=False, max_len=64)
     complaint = {
         "id": db.new_id(),

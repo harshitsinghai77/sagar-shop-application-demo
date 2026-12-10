@@ -156,7 +156,10 @@ def update_with_audit(*, kind: str, old: dict[str, Any], changes: dict[str, Any]
             "ExpressionAttributeValues": values,
         }
     }
-    _commit(kind, item, at, action, actor, old, entity_update, None, None)
+    # quantity_left is left out of the audit: a sale may have changed it after our read.
+    audit_new = {k: v for k, v in item.items() if k != "quantity_left"}
+    audit_old = {k: v for k, v in old.items() if k != "quantity_left"}
+    _commit(kind, audit_new, at, action, actor, audit_old, entity_update, None, None)
     return item
 
 

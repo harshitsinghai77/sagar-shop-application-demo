@@ -30,7 +30,7 @@ def _level(batch: dict[str, Any], item: dict[str, Any], day: str) -> tuple[str |
     if days_left <= int(item["second_alert_days"]):
         return "final", days_left
     age = (today_date - date.fromisoformat(db.ist_date(batch["arrived_at"]))).days
-    first_at = max(1, round(int(item["shelf_life_days"]) * int(item["first_alert_pct"]) / 100))
+    first_at = max(1, (int(item["shelf_life_days"]) * int(item["first_alert_pct"]) + 50) // 100)
     return ("first" if age >= first_at else None), days_left
 
 
