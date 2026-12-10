@@ -56,6 +56,17 @@ export const WASTE_REASON_LABELS = {
 }
 export const packWord = (n) => (n === 1 ? 'pack' : 'packs')
 
+/** "2026-12-09" -> "Wednesday 9 December 2026". */
+const longDay = new Intl.DateTimeFormat('en-IN', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+export const formatLongDay = (date) => longDay.format(new Date(`${date}T00:00:00Z`))
+
+/** "2026-12-09" -> "Wed". */
+const shortWeekday = new Intl.DateTimeFormat('en-IN', { timeZone: 'UTC', weekday: 'short' })
+export const formatWeekday = (date) => shortWeekday.format(new Date(`${date}T00:00:00Z`))
+
+/** Tone class for a profit or loss amount. */
+export const profitTone = (paise) => (paise < 0 ? 'text-red-600' : 'text-emerald-700')
+
 /** Days left (negative once expired) as text: "Expired 1 day ago", "Expires tomorrow", "3 days left". */
 export function expiryText(days) {
   if (days < 0) return `Expired ${-days} ${-days === 1 ? 'day' : 'days'} ago`
