@@ -73,11 +73,11 @@ def _allocate(lines: list[dict[str, Any]]) -> None:
         free = [(batch_id, left) for batch_id, left in free if left > 0]
         available = sum(left for _, left in free)
         if line["quantity"] > available:
-            in_stock = sum(int(batch["quantity_left"]) for batch in pools[key])
-            shortfall = {"item_id": line["item_id"], "pack_size": line["pack_size"], "packs_left": in_stock}
+            shortfall = {"item_id": line["item_id"], "pack_size": line["pack_size"], "packs_left": available}
+            noun = "pack" if available == 1 else "packs"
             raise ApiError(
                 HTTPStatus.CONFLICT,
-                f"Only {in_stock} packs of {line['item_name']} {line['pack_size']} left.",
+                f"Only {available} {noun} of {line['item_name']} {line['pack_size']} left.",
                 stock=shortfall,
             )
         remaining = line["quantity"]
