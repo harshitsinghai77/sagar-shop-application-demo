@@ -34,7 +34,7 @@ Stage: POC for client feedback. Core flow per feature, polished UI, no extras.
 | M5 Alerts and complaints | `feature/m5-expiry-complaints` | In review | Expiry levels and banner, expired stock not sellable, mark for discount, move to wastage, complaints linked to batches. Checks pass. UI not browser-tested; owner reviews. |
 | M6 Audit | `feature/m6-audit` | Not started | |
 | M7 Owner reports | `feature/m7-reports` | Not started | |
-| M8 Polish | `feature/m8-polish` | Not started | Home dashboard, consistent look, realistic demo data. |
+| M8 Polish | `feature/m8-polish` | Not started | Owner decision: security review (incl. Cognito login back on), phone layout check, demo data for the pilot. Skipped: Hindi/English toggle (NFR-3), daily backups (NFR-4); all data stays in DynamoDB. |
 
 ## Not deployed yet
 
