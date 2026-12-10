@@ -29,8 +29,8 @@ Stage: POC for client feedback. Core flow per feature, polished UI, no extras.
 | M0 Setup | `feature/m0-setup` | Done | Stack deployed once in us-east-1. Login code exists but auth is parked. |
 | M1 Master data | `feature/m1-master-data` | Done | Items, vendors, audit history, Activity and Alerts pages. Not browser-tested: Active toggle, Activity, Alerts at phone width. |
 | M2 Stock in | `feature/m2-buy-entry` | Done | Merged to main. |
-| M3 Stock out | `feature/m3-sell-entry` | In review | Sell page (default), oldest-batch-first stock, discounts, late entry, owner void, `/api/stock`. Backend reviewed, checks pass. Owner to check the UI manually. |
-| M4 Stock control | `feature/m4-stock-wastage` | Not started | |
+| M3 Stock out | `feature/m3-sell-entry` | Done | Merged to main. |
+| M4 Stock control | `feature/m4-stock-wastage` | In review | Stock page, low/out badges, wastage with reasons, owner stock count and void, Alerts low stock. Backend reviewed, checks pass. UI not browser-tested; owner reviews. |
 | M5 Alerts and complaints | `feature/m5-expiry-complaints` | Not started | |
 | M6 Audit | `feature/m6-audit` | Not started | |
 | M7 Owner reports | `feature/m7-reports` | Not started | |
@@ -38,12 +38,12 @@ Stage: POC for client feedback. Core flow per feature, polished UI, no extras.
 
 ## Not deployed yet
 
-The deployed stack has pre-review M1 code. Waiting for deploy: M1 review fixes, M2 and M3 routes, narrower IAM, DynamoDB timeouts. The `purchases`, `batches` and `sales` tables were created with the CLI and must be imported into CDK before the next `cdk deploy`.
+The deployed stack has pre-review M1 code. Waiting for deploy: M1 review fixes, M2 to M4 routes, narrower IAM, DynamoDB timeouts. The `purchases`, `batches`, `sales` and `wastage` tables were created with the CLI and must be imported into CDK before the next `cdk deploy`.
 
 ## Next session
 
-1. Owner checks the Sell screens manually; fix what they find, then merge M3.
-2. M4 stock view and wastage (reuse `/api/stock`).
-3. Open: M2 defaults, can staff mark buys paid, should staff see the discount amount.
+1. Owner reviews M4 (automated and manual); fix findings, merge.
+2. M5 expiry alerts and complaints.
+3. Open: M2 defaults, can staff mark buys paid, should staff see the discount amount, nav order (Items moved to fourth).
 
-Test data left in AWS: buys `UITEST-1` (paid) and `UITEST-2` (unpaid).
+Test data left in AWS: buys `UITEST-1` (paid) and `UITEST-2` (unpaid), and test sales.

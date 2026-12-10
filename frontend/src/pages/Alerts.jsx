@@ -1,5 +1,7 @@
-import { EmptyState, Notice, PageHeader, Spinner } from '../components/ui.jsx'
-import { useItems } from '../lib/store.js'
+import { useEffect } from 'react'
+import { Badge, EmptyState, Notice, PageHeader, Spinner } from '../components/ui.jsx'
+import { packWord } from '../lib/format.js'
+import { useItems, useStock } from '../lib/store.js'
 
 function Section({ title, subtitle, children }) {
   return (
@@ -25,7 +27,14 @@ function rulesOf(item) {
 /** EXP-1, EXP-2, EXP-3, STOCK-2. Live alerts need batches (M2) and stock levels (M4); rules come from the item master. */
 export default function Alerts() {
   const { data, error } = useItems()
+  const stock = useStock()
+  useEffect(() => {
+    stock.reload()
+  }, [])
   const items = data && data.filter((i) => i.active)
+  const lowIds = new Set(stock.totals.low ?? [])
+  const lowItems = (data ?? []).filter((i) => i.active && lowIds.has(i.id))
+  const packsOf = (itemId) => (stock.data ?? []).filter((s) => s.item_id === itemId).reduce((sum, s) => sum + s.packs_left, 0)
 
   return (
     <>
@@ -35,8 +44,31 @@ export default function Alerts() {
         <EmptyState title="Nothing expiring">Alerts appear here once stock arrives through buy entries.</EmptyState>
       </Section>
 
-      <Section title="Low stock" subtitle="Items below the level the owner set.">
-        <EmptyState title="No low stock">Stock levels appear here once buys and sales are recorded.</EmptyState>
+      <Section title="Low stock" subtitle="Items at or below the level the owner set, and items out of stock.">
+        {stock.error ? (
+          <Notice>{stock.error}</Notice>
+        ) : !data || !stock.data ? (
+          <Spinner />
+        ) : lowItems.length === 0 ? (
+          <EmptyState title="No low stock">Items show here when their packs drop to the level the owner set.</EmptyState>
+        ) : (
+          <ul className="divide-y divide-zinc-100 overflow-hidden rounded-xl bg-white ring-1 ring-zinc-200">
+            {lowItems.map((item) => {
+              const packs = packsOf(item.id)
+              return (
+                <li key={item.id}>
+                  <a href={`#/stock/${item.id}`} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-zinc-50">
+                    <div className="min-w-0">
+                      <p className="font-medium">{item.name}</p>
+                      <p className="mt-0.5 text-sm text-zinc-600">{packs ? `${packs} ${packWord(packs)} left · low at ${item.low_stock_threshold}` : 'No packs left'}</p>
+                    </div>
+                    {packs === 0 ? <Badge tone="red">Out</Badge> : <Badge tone="amber">Low</Badge>}
+                  </a>
+                </li>
+              )
+            })}
+          </ul>
+        )}
       </Section>
 
       <Section title="Alert rules" subtitle="When each item raises an alert. The owner changes these on the item.">

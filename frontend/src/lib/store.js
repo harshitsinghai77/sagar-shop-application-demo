@@ -62,6 +62,9 @@ export const usePurchases = createCollection('/purchases', 'purchases', (a, b) =
 
 export const useStock = createCollection('/stock', 'stock', (a, b) => a.item_id.localeCompare(b.item_id) || a.pack_size.localeCompare(b.pack_size))
 
+// Wastage changes stock, so callers reload useStock too. No upsert: the totals would need recounting.
+export const useWastage = createCollection('/wastage', 'wastage', (a, b) => b.wasted_at.localeCompare(a.wasted_at))
+
 // Sales depend on the day and the owner's filter, so they cannot use createCollection. One cached list is kept.
 // After a save or void, reload() refetches the list; totals change with the filter, so no upsert.
 const salesStore = createStore({ key: '', data: null, totals: null, error: '' })

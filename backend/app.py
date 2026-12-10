@@ -6,7 +6,7 @@ from datetime import date
 from http import HTTPStatus
 from typing import Any
 
-from backend import db, items, purchases, sales, vendors
+from backend import db, items, purchases, sales, vendors, wastage
 from backend.web import ApiError, Event, Response, User, current_user, json_response, path_param
 
 logging.getLogger().setLevel(logging.INFO)
@@ -18,6 +18,7 @@ AUDITED_ENTITIES = {
     "vendor": vendors.ENTITY,
     "purchase": purchases.ENTITY,
     "sale": sales.ENTITY,
+    "waste": wastage.ENTITY,
 }
 
 
@@ -34,8 +35,10 @@ def me(event: Event) -> Response:
 
 
 def _for_user(user: User, records: list[dict]) -> list[dict]:
-    """Buy audit records hold cost fields in old and new, so staff get them with costs removed."""
-    return [purchases.for_user(user, r) if r["entity_type"] == purchases.ENTITY else r for r in records]
+    """Buy and wastage audit records hold cost fields in old and new, so staff get them with costs removed."""
+    return [
+        purchases.for_user(user, r) if r["entity_type"] in (purchases.ENTITY, wastage.ENTITY) else r for r in records
+    ]
 
 
 def entity_history(event: Event) -> Response:
@@ -82,6 +85,10 @@ ROUTES: dict[str, Handler] = {
     "GET /api/sales/{id}": sales.get_sale,
     "DELETE /api/sales/{id}": sales.void_sale,
     "GET /api/stock": sales.stock,
+    "POST /api/wastage": wastage.create_wastage,
+    "GET /api/wastage": wastage.list_wastage,
+    "GET /api/wastage/{id}": wastage.get_wastage,
+    "DELETE /api/wastage/{id}": wastage.void_wastage,
 }
 
 

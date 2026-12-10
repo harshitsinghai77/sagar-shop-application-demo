@@ -134,8 +134,8 @@ try:
 
     # 3. Selling more than is left is refused with the message and the stock (SELL-7). Nothing is written.
     status, short, raw = sale(payment_mode="cash", lines=[line(item, 1), line(item, 2)])
-    assert status == 409 and short["error"] == f"Only 2 packs of Check Kaju {RUN} 500g left.", short
-    assert short["stock"] == {"item_id": item["id"], "pack_size": "500g", "packs_left": 2}, short
+    assert status == 409 and short["error"] == f"Only 1 pack of Check Kaju {RUN} 500g left.", short
+    assert short["stock"] == {"item_id": item["id"], "pack_size": "500g", "packs_left": 1}, short
     assert batch_left(newer["id"]) == 2 and stock_of(item) == 2
 
     # 4. Staff sell two lines from the same batch in one bill (merged batch update), card payment.

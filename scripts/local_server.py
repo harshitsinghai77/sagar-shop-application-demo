@@ -17,6 +17,7 @@ import re
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
+from urllib.parse import parse_qsl
 
 import boto3
 
@@ -27,6 +28,7 @@ for _env, _name in {
     "PURCHASES_TABLE": "purchases",
     "BATCHES_TABLE": "batches",
     "SALES_TABLE": "sales",
+    "WASTE_TABLE": "wastage",
     "AUDIT_TABLE": "audit",
 }.items():
     os.environ.setdefault(_env, f"gujarati-sweets-{_name}")
@@ -83,7 +85,11 @@ def build_event(method: str, raw_path: str, headers: dict[str, str], body: str) 
         claims = {"username": f"dev-{role}", "cognito:groups": [role]}
     if claims:
         request_context["authorizer"] = {"jwt": {"claims": claims}}
-    return {
+    # Repeated keys are joined by commas, as API Gateway payload 2.0 does. The key is omitted when there is no query.
+    query_params: dict[str, str] = {}
+    for key, value in parse_qsl(query, keep_blank_values=True):
+        query_params[key] = f"{query_params[key]},{value}" if key in query_params else value
+    event: dict[str, Any] = {
         "version": "2.0",
         "routeKey": route_key,
         "rawPath": path,
@@ -96,6 +102,9 @@ def build_event(method: str, raw_path: str, headers: dict[str, str], body: str) 
         "_needs_auth": route_key in ROUTES and route_key not in PUBLIC_ROUTES,
         "_has_claims": bool(claims),
     }
+    if query_params:
+        event["queryStringParameters"] = query_params
+    return event
 
 
 class LocalRequestHandler(BaseHTTPRequestHandler):
