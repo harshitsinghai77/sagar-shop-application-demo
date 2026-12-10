@@ -2,13 +2,13 @@ import { useEffect, useState } from 'react'
 import { api } from '../api.js'
 import itemSchema from '../forms/item.json'
 import vendorSchema from '../forms/vendor.json'
-import { formatDateTime, formatDay, formatRupees, PACK_LABELS, PAYMENT_LABELS } from '../lib/format.js'
+import { formatDateTime, formatDay, formatRupees, PACK_LABELS, PAYMENT_LABELS, PAYMENT_MODE_LABELS } from '../lib/format.js'
 import { Spinner } from './ui.jsx'
 
-const ACTION_LABELS = { create: 'Created', update: 'Edited', activate: 'Reactivated', deactivate: 'Deactivated', merge: 'Merged', mark_paid: 'Marked paid', delete: 'Deleted' }
+const ACTION_LABELS = { create: 'Created', update: 'Edited', activate: 'Reactivated', deactivate: 'Deactivated', merge: 'Merged', mark_paid: 'Marked paid', delete: 'Deleted', void: 'Voided' }
 const HIDDEN = new Set(['version', 'updated_at', 'updated_by', 'created_at', 'created_by', 'id', 'merged_into', 'deleted'])
 const SCHEMAS = { ITEM: itemSchema, VENDOR: vendorSchema }
-const EXTRA_LABELS = { merged_into_name: 'Merged into', bill_number: 'Bill number', payment_type: 'Payment', payment_status: 'Status', paid_on: 'Paid on', lines: 'Lines' }
+const EXTRA_LABELS = { merged_into_name: 'Merged into', bill_number: 'Bill number', payment_type: 'Payment', payment_status: 'Status', paid_on: 'Paid on', lines: 'Lines', payment_mode: 'Payment', total_paise: 'Total', discount_paise: 'Discount' }
 
 /** Field labels from the form definitions, so history reads like the form. */
 function labelFor(entityType, key) {
@@ -20,6 +20,8 @@ function show(key, value) {
   if (value === false) return 'No'
   if (value === null || value === undefined || value === '') return '—'
   if (key === 'lines') return `${value.length} ${value.length === 1 ? 'line' : 'lines'}`
+  if (key.endsWith('_paise')) return formatRupees(value)
+  if (key === 'payment_mode') return PAYMENT_MODE_LABELS[value]
   if (key === 'paid_on') return formatDay(value)
   if (PAYMENT_LABELS[value]) return PAYMENT_LABELS[value]
   if (key === 'pack_sizes') return value.map((p) => `${PACK_LABELS[p.size]} ${formatRupees(p.price_paise)}`).join(', ')
