@@ -30,20 +30,20 @@ Stage: POC for client feedback. Core flow per feature, polished UI, no extras.
 | M1 Master data | `feature/m1-master-data` | Done | Items, vendors, audit history, Activity and Alerts pages. Not browser-tested: Active toggle, Activity, Alerts at phone width. |
 | M2 Stock in | `feature/m2-buy-entry` | Done | Merged to main. |
 | M3 Stock out | `feature/m3-sell-entry` | Done | Merged to main. |
-| M4 Stock control | `feature/m4-stock-wastage` | In review | Stock page, low/out badges, wastage with reasons, owner stock count and void, Alerts low stock. Backend reviewed, checks pass. UI not browser-tested; owner reviews. |
-| M5 Alerts and complaints | `feature/m5-expiry-complaints` | Not started | |
+| M4 Stock control | `feature/m4-stock-wastage` | Done | Merged to main. |
+| M5 Alerts and complaints | `feature/m5-expiry-complaints` | In review | Expiry levels and banner, expired stock not sellable, mark for discount, move to wastage, complaints linked to batches. Checks pass. UI not browser-tested; owner reviews. |
 | M6 Audit | `feature/m6-audit` | Not started | |
 | M7 Owner reports | `feature/m7-reports` | Not started | |
 | M8 Polish | `feature/m8-polish` | Not started | Home dashboard, consistent look, realistic demo data. |
 
 ## Not deployed yet
 
-The deployed stack has pre-review M1 code. Waiting for deploy: M1 review fixes, M2 to M4 routes, narrower IAM, DynamoDB timeouts. The `purchases`, `batches`, `sales` and `wastage` tables were created with the CLI and must be imported into CDK before the next `cdk deploy`.
+The deployed stack has pre-review M1 code. Waiting for deploy: M1 review fixes, M2 to M5 routes, narrower IAM, DynamoDB timeouts. The `purchases`, `batches`, `sales`, `wastage` and `complaints` tables were created with the CLI and must be imported into CDK before the next `cdk deploy`.
 
 ## Next session
 
-1. Owner reviews M4 (automated and manual); fix findings, merge.
-2. M5 expiry alerts and complaints.
-3. Open: M2 defaults, can staff mark buys paid, should staff see the discount amount, nav order (Items moved to fourth).
+1. Owner reviews M5; fix findings, merge.
+2. M7 owner dashboard and reports, then M8 polish with realistic demo data (expiry alerts and complaints are empty today).
+3. Open: M2 defaults, can staff mark buys paid, should staff see the discount amount.
 
-Test data left in AWS: buys `UITEST-1` (paid) and `UITEST-2` (unpaid), and test sales.
+Python code review is paused to save tokens. If turned back on, pass it only `git diff main...HEAD -- backend infra`.
