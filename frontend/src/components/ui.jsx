@@ -9,10 +9,10 @@ const buttonVariants = {
 }
 
 export function Button({ variant = 'primary', size = 'md', className = '', ...props }) {
-  const sizes = { md: 'h-11 px-4 text-sm', lg: 'h-12 px-5 text-base', sm: 'h-9 px-3 text-sm' }
+  const sizes = { md: 'h-11 px-4 text-sm', lg: 'h-12 px-5 text-base', sm: 'h-11 px-3 text-sm' }
   return (
     <button
-      className={`inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-500 disabled:pointer-events-none disabled:opacity-50 ${sizes[size]} ${buttonVariants[variant]} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 rounded-lg font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-500 disabled:pointer-events-none disabled:opacity-50 ${sizes[size]} ${buttonVariants[variant]} ${className}`}
       {...props}
     />
   )
@@ -100,9 +100,10 @@ export function Notice({ tone = 'error', title, children }) {
   )
 }
 
-export function EmptyState({ title, children, action }) {
+export function EmptyState({ title, children, action, icon: Icon }) {
   return (
     <div className="rounded-xl border border-dashed border-zinc-300 px-6 py-12 text-center">
+      {Icon && <Icon className="mx-auto mb-3 size-8 text-zinc-400" />}
       <p className="font-medium text-zinc-900">{title}</p>
       {children && <p className="mt-1 text-sm text-zinc-500">{children}</p>}
       {action && <div className="mt-4">{action}</div>}
@@ -117,7 +118,7 @@ export function PageHeader({ title, subtitle, action }) {
         <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
         {subtitle && <p className="mt-0.5 text-sm text-zinc-500">{subtitle}</p>}
       </div>
-      {action}
+      {action && <div className="shrink-0">{action}</div>}
     </div>
   )
 }
@@ -130,7 +131,7 @@ export function Segmented({ options, value, onChange }) {
           key={option.value}
           type="button"
           onClick={() => onChange(option.value)}
-          className={`h-10 rounded-md px-3 text-sm font-medium transition ${value === option.value ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-600 hover:text-zinc-900'}`}
+          className={`h-11 rounded-md px-3 text-sm font-medium transition ${value === option.value ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-600 hover:text-zinc-900'}`}
         >
           {option.label}
         </button>
@@ -152,17 +153,17 @@ export function Sheet({ open, onClose, title, children, footer }) {
       ref={ref}
       onClose={onClose}
       onClick={(e) => e.target === ref.current && onClose()}
-      className="m-0 mt-auto max-h-[92dvh] w-full max-w-none rounded-t-2xl bg-white p-0 text-zinc-900 shadow-xl sm:m-auto sm:max-w-lg sm:rounded-2xl"
+      className="m-0 mt-auto max-h-[92dvh] w-full max-w-none overflow-hidden rounded-t-2xl bg-white p-0 text-zinc-900 shadow-xl sm:m-auto sm:max-w-lg sm:rounded-2xl"
     >
       {open && (
         <div className="flex max-h-[92dvh] flex-col">
           <div className="flex items-center justify-between border-b border-zinc-100 px-5 py-4">
             <h2 className="text-lg font-semibold">{title}</h2>
-            <button type="button" onClick={onClose} className="-mr-2 rounded-lg p-2 text-zinc-500 hover:bg-zinc-100" aria-label="Close">
+            <button type="button" onClick={onClose} className="-mr-2 flex size-11 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100" aria-label="Close">
               <XIcon />
             </button>
           </div>
-          <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
+          <div className="flex-1 overflow-y-auto overscroll-contain px-5 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]">{children}</div>
           {footer && <div className="flex gap-2 border-t border-zinc-100 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">{footer}</div>}
         </div>
       )}
@@ -179,8 +180,25 @@ export function Toast({ message, onDone }) {
   }, [message, onDone])
   if (!message) return null
   return (
-    <div role="status" className="fixed inset-x-4 bottom-24 z-30 mx-auto max-w-sm rounded-xl bg-zinc-900 px-4 py-3 text-center text-sm font-medium text-white shadow-lg md:bottom-6">
+    <div role="status" className="fixed inset-x-4 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-30 mx-auto max-w-sm rounded-xl bg-zinc-900 px-4 py-3 text-center text-sm font-medium text-white shadow-lg md:bottom-6">
       {message}
+    </div>
+  )
+}
+
+/** Placeholder bars shaped like BarChart while a report loads. Same height, so the page does not jump. */
+export function ChartSkeleton() {
+  const heights = [45, 70, 35, 85, 55, 65, 40]
+  return (
+    <div role="status" aria-label="Loading chart" className="flex h-44 animate-pulse items-stretch gap-1.5 sm:gap-2">
+      {heights.map((h, i) => (
+        <div key={i} className="flex min-w-0 flex-1 flex-col">
+          <div className="relative flex-1">
+            <div className="absolute inset-x-0 bottom-0 rounded-t-md bg-zinc-100" style={{ height: `${h}%` }} />
+          </div>
+          <span className="h-6" />
+        </div>
+      ))}
     </div>
   )
 }

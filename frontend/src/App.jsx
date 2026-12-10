@@ -36,7 +36,7 @@ const OWNER_PHONE_PRIMARY = ['home', 'sell', 'stock', 'alerts']
 const STAFF_PHONE_PRIMARY = ['sell', 'buy', 'stock', 'alerts']
 
 const tabClass = (active) =>
-  `flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] font-medium ${active ? 'text-zinc-900' : 'text-zinc-400'}`
+  `flex flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium ${active ? 'text-zinc-900' : 'text-zinc-400'}`
 
 function useHashPage() {
   // Sub-routes (#/stock/<id>) and query strings (#/complaints?batch_id=) do not change the page.
@@ -120,7 +120,7 @@ export default function App() {
         {me && <p className="mt-auto px-3 text-xs text-zinc-500">{me.username} · {me.role}</p>}
       </aside>
 
-      <div className="min-w-0 flex-1 pb-24 md:pb-0">
+      <div className="min-w-0 flex-1 pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
         <header className="sticky top-0 z-10 flex items-center justify-between border-b border-zinc-200 bg-white/80 px-4 py-3 backdrop-blur md:hidden">
           <p className="font-semibold tracking-tight">Gujarati Sweets</p>
           {me && <p className="text-xs text-zinc-500">{me.role}</p>}
@@ -157,7 +157,7 @@ export default function App() {
         </main>
       </div>
 
-      <nav className="fixed inset-x-0 bottom-0 z-10 flex border-t border-zinc-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-10 flex h-[calc(4rem+env(safe-area-inset-bottom))] border-t border-zinc-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
         {phonePrimary.map((page) => (
           <NavLink key={page.id} page={page} active={page.id === current.id} compact badge={page.id === 'alerts' && alertsNeedAttention} />
         ))}
