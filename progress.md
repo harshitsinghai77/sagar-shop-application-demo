@@ -21,7 +21,6 @@ Stage: POC for client feedback. Core flow per feature, polished UI, no extras.
 | 2026-12-09 | `/api/*` is served through CloudFront on the same origin as the site, so the browser needs no CORS. |
 | 2026-12-09 | Auth parked for the POC. Local server acts as a dev user with an Owner/Staff switch. |
 | 2026-12-09 | M2 defaults (not yet confirmed by owner): stock in packs, cost per pack, one buy per vendor bill, lines fixed after save, delete only while no stock used. Staff never see cost in saved data. |
-| 2026-12-10 | Reports scan full tables (filters cut response size, not read cost). Owner decision: keep it until the bill shows it matters (about 50 sales and 50 refreshes a day is cents a month). Fix then: a daily summary table keyed by IST date. |
 
 ## Milestones
 
