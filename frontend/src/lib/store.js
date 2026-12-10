@@ -3,6 +3,8 @@ import { api } from '../api.js'
 import { createStore, useStore } from './state.js'
 
 const collections = []
+// Bumped on every clear. A response that arrives after a clear belongs to the signed-out session and is dropped.
+let epoch = 0
 
 /**
  * Session cache for a list endpoint. Loads once, shared by every page, survives navigation.
@@ -16,10 +18,13 @@ function createCollection(path, key, sort, adjustTotals = (totals) => totals) {
 
   function load(force = false) {
     if (inFlight || (store.get().data && !force)) return inFlight
+    const started = epoch
     inFlight = api(path)
-      .then(({ [key]: rows, ...totals }) => store.set({ data: [...rows].sort(sort), totals, error: '' }))
-      .catch((err) => store.set({ data: null, totals: {}, error: err.message }))
-      .finally(() => (inFlight = null))
+      .then(({ [key]: rows, ...totals }) => started === epoch && store.set({ data: [...rows].sort(sort), totals, error: '' }))
+      .catch((err) => started === epoch && store.set({ data: null, totals: {}, error: err.message }))
+      .finally(() => {
+        if (started === epoch) inFlight = null
+      })
     return inFlight
   }
 
@@ -34,7 +39,10 @@ function createCollection(path, key, sort, adjustTotals = (totals) => totals) {
     })
   }
 
-  collections.push(() => store.set({ data: null, error: '', totals: {} }))
+  collections.push(() => {
+    inFlight = null
+    store.set({ data: null, error: '', totals: {} })
+  })
 
   return function useCollection() {
     const snapshot = useStore(store)
@@ -45,8 +53,11 @@ function createCollection(path, key, sort, adjustTotals = (totals) => totals) {
   }
 }
 
-/** Drop every cached list, e.g. when the signed-in role changes. Mounted pages reload on their own. */
-export const clearCollections = () => collections.forEach((clear) => clear())
+/** Drop every cached list, e.g. on sign-out or when the signed-in role changes. Mounted pages reload on their own. */
+export const clearCollections = () => {
+  epoch += 1
+  collections.forEach((clear) => clear())
+}
 
 const byName = (a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' })
 
@@ -78,7 +89,8 @@ collections.push(() => salesStore.set({ key: '', data: null, totals: null, error
 
 function fetchSales(day, discounted) {
   const key = `${day}|${discounted}`
-  const isCurrent = () => salesStore.get().key === key
+  const started = epoch
+  const isCurrent = () => started === epoch && salesStore.get().key === key
   salesStore.set((s) => (s.key === key ? s : { key, data: null, totals: null, error: '' }))
   api(`/sales?from=${day}&to=${day}&discounted=${discounted}`)
     .then(({ sales, totals }) => isCurrent() && salesStore.set({ key, data: sales, totals, error: '' }))

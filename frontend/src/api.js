@@ -1,4 +1,4 @@
-import { getAccessToken } from './auth.js'
+import { getAccessToken, SESSION_ENDED, signOut } from './auth.js'
 import { createStore } from './lib/state.js'
 
 export class ApiError extends Error {
@@ -24,6 +24,8 @@ export async function api(path, { method = 'GET', body } = {}) {
     body: body !== undefined ? JSON.stringify(body) : undefined,
   })
   const data = await response.json().catch(() => null)
+  // A rejected token means the session is gone: back to sign-in with a reason.
+  if (response.status === 401 && !import.meta.env.DEV) signOut(SESSION_ENDED)
   if (!response.ok) throw new ApiError(response.status, data)
   return data
 }

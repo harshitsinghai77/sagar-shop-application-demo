@@ -1,7 +1,13 @@
 import { AWS_REGION, COGNITO_CLIENT_ID } from './config.js'
+import { createStore } from './lib/state.js'
+
+export const SESSION_ENDED = 'Your session ended. Sign in again.'
 
 // Tokens live in memory only: a page reload signs the user out.
 let saved = null
+
+// Drives the sign-in screen. notice explains why the user was sent back to it.
+export const sessionStore = createStore({ signedIn: false, notice: '' })
 
 const COGNITO_URL = `https://cognito-idp.${AWS_REGION}.amazonaws.com/`
 
@@ -30,6 +36,8 @@ function saveTokens(result, previousRefreshToken) {
     expiresAt: Date.now() + (result.ExpiresIn - 60) * 1000,
   }
   saved = session
+  // Token refresh also lands here; only notify subscribers when the state actually changes.
+  if (!sessionStore.get().signedIn) sessionStore.set({ signedIn: true, notice: '' })
   return session
 }
 
@@ -55,8 +63,9 @@ export async function setNewPassword(username, newPassword, session) {
   return { tokens: saveTokens(data.AuthenticationResult) }
 }
 
-export function signOut() {
+export function signOut(notice = '') {
   saved = null
+  sessionStore.set({ signedIn: false, notice })
 }
 
 export async function getAccessToken() {
@@ -70,7 +79,7 @@ export async function getAccessToken() {
     })
     return saveTokens(data.AuthenticationResult, saved.refreshToken).accessToken
   } catch {
-    signOut()
+    signOut(SESSION_ENDED)
     return null
   }
 }
