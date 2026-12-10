@@ -1,4 +1,4 @@
-"""HTTP API route keys. Shared by the Lambda router, the local server and the CDK stack,
-so a route only exists in one place."""
+"""Route keys that skip JWT auth (the CDK stack reads this). Every other route is declared once,
+in ROUTES in backend/app.py, and needs a valid token."""
 
 PUBLIC_ROUTES = frozenset({"GET /api/health"})

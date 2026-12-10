@@ -14,6 +14,8 @@ Response = dict[str, Any]
 
 OWNER = "owner"
 STAFF = "staff"
+CONFLICT_MESSAGE = "This entry was changed by someone else. Reload and try again."
+MAX_PATH_PARAM_LENGTH = 64  # Ids are uuid4 hex (32 chars); longer values are not ids.
 
 
 class ApiError(Exception):
@@ -78,7 +80,7 @@ def json_body(event: Event) -> dict[str, Any]:
         raise ApiError(HTTPStatus.BAD_REQUEST, "body must be JSON text")
     try:
         body = json.loads(raw, parse_float=Decimal) if raw else {}
-    except json.JSONDecodeError:
+    except ValueError:  # JSONDecodeError, or an integer over Python's digit limit
         raise ApiError(HTTPStatus.BAD_REQUEST, "body is not valid JSON") from None
     if not isinstance(body, dict):
         raise ApiError(HTTPStatus.BAD_REQUEST, "body must be a JSON object")
@@ -89,4 +91,6 @@ def path_param(event: Event, name: str) -> str:
     value = (event.get("pathParameters") or {}).get(name)
     if not value:
         raise ApiError(HTTPStatus.BAD_REQUEST, f"missing path parameter {name}")
+    if len(value) > MAX_PATH_PARAM_LENGTH:
+        raise ApiError(HTTPStatus.BAD_REQUEST, f"{name} is not a valid id")
     return value

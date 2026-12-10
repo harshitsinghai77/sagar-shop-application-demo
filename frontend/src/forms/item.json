@@ -1,0 +1,29 @@
+{
+  "title": "Item",
+  "sections": [
+    { "id": "main" },
+    { "id": "prices", "label": "Pack sizes and prices", "hint": "Fill a price for each size you sell. Leave the rest empty." },
+    { "id": "alerts", "label": "Stock and expiry alerts", "collapsed": true },
+    { "id": "status", "edit_only": true }
+  ],
+  "fields": [
+    { "key": "name", "label": "Item name", "type": "lookup", "required": true, "max_length": 60, "placeholder": "e.g. Kaju Katli", "section": "main" },
+    { "key": "category", "label": "Category", "type": "lookup", "required": true, "max_length": 40, "placeholder": "e.g. Sweets", "section": "main", "width": "half" },
+    { "key": "shelf_life_days", "label": "Shelf life (days)", "type": "integer", "required": true, "min": 1, "max": 365, "placeholder": "e.g. 10", "section": "main", "width": "half" },
+    {
+      "key": "pack_sizes", "label": "Pack sizes and prices", "type": "prices", "required": true, "section": "prices",
+      "options": [
+        { "value": "250g", "label": "250 g" },
+        { "value": "500g", "label": "500 g" },
+        { "value": "1kg", "label": "1 kg" },
+        { "value": "2kg", "label": "2 kg" },
+        { "value": "5kg", "label": "5 kg" },
+        { "value": "piece", "label": "Piece" }
+      ]
+    },
+    { "key": "low_stock_threshold", "label": "Low stock at", "hint": "packs", "type": "integer", "min": 0, "max": 10000, "default": 0, "section": "alerts", "width": "third" },
+    { "key": "first_alert_pct", "label": "First alert", "hint": "% of shelf life", "type": "integer", "min": 1, "max": 99, "default": 50, "section": "alerts", "width": "third" },
+    { "key": "second_alert_days", "label": "Final alert", "hint": "days before expiry", "type": "integer", "min": 0, "max": 365, "default": 1, "section": "alerts", "width": "third" },
+    { "key": "active", "label": "Active", "hint": "Inactive items can't be picked for new buys or sales. History is kept.", "type": "boolean", "default": true, "section": "status" }
+  ]
+}

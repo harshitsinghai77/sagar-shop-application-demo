@@ -1,52 +1,124 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api } from './api.js'
-import { getAccessToken, signOut } from './auth.js'
-import { Button } from './components/ui.jsx'
-import Login from './pages/Login.jsx'
+import { api, devRoleStore } from './api.js'
+import ErrorBoundary from './components/ErrorBoundary.jsx'
+import { BellIcon, BoxIcon, ClockIcon, TruckIcon } from './components/icons.jsx'
+import { Segmented, Spinner } from './components/ui.jsx'
+import { useStore } from './lib/state.js'
+import { clearCollections } from './lib/store.js'
+import Activity from './pages/Activity.jsx'
+import Alerts from './pages/Alerts.jsx'
+import Items from './pages/Items.jsx'
+import Vendors from './pages/Vendors.jsx'
+
+const PAGES = [
+  { id: 'items', label: 'Items', icon: BoxIcon, component: Items },
+  { id: 'vendors', label: 'Vendors', icon: TruckIcon, component: Vendors },
+  { id: 'alerts', label: 'Alerts', icon: BellIcon, component: Alerts },
+  { id: 'activity', label: 'Activity', icon: ClockIcon, component: Activity },
+]
+
+function useHashPage() {
+  const read = () => window.location.hash.replace('#/', '').split('/')[0] || PAGES[0].id
+  const [page, setPage] = useState(read)
+  useEffect(() => {
+    const onHash = () => setPage(read())
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [])
+  return page
+}
+
+function NavLink({ page, active, compact }) {
+  const Icon = page.icon
+  return (
+    <a
+      href={`#/${page.id}`}
+      aria-current={active ? 'page' : undefined}
+      className={
+        compact
+          ? `flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] font-medium ${active ? 'text-zinc-900' : 'text-zinc-400'}`
+          : `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium ${active ? 'bg-zinc-100 text-zinc-900' : 'text-zinc-500 hover:bg-zinc-50 hover:text-zinc-900'}`
+      }
+    >
+      <Icon className={compact ? 'size-6' : 'size-5'} />
+      {page.label}
+    </a>
+  )
+}
 
 export default function App() {
-  const [me, setMe] = useState(undefined)
+  const pageId = useHashPage()
+  const [me, setMe] = useState(null)
+  const [error, setError] = useState('')
 
-  const loadMe = useCallback(async () => {
-    if (!(await getAccessToken())) return setMe(null)
-    try {
-      setMe(await api('/me'))
-    } catch {
-      signOut()
-      setMe(null)
-    }
+  const devRole = useStore(devRoleStore)
+  const loadMe = useCallback(() => {
+    setError('')
+    api('/me')
+      .then(setMe)
+      .catch((err) => setError(err.message))
   }, [])
+  useEffect(loadMe, [loadMe, devRole])
 
-  useEffect(() => {
-    loadMe()
-  }, [loadMe])
-
-  if (me === undefined) return <p className="p-6 text-stone-600">Loading…</p>
-  if (me === null) return <Login onSignedIn={loadMe} />
+  const current = PAGES.find((p) => p.id === pageId) || PAGES[0]
+  const Page = current.component
 
   return (
-    <div className="min-h-screen bg-orange-50">
-      <header className="flex items-center justify-between bg-orange-800 px-4 py-3 text-white">
-        <h1 className="text-lg font-bold">Gujarati Sweets</h1>
-        <div className="flex items-center gap-3 text-sm">
-          <span>
-            {me.username} · {me.role}
-          </span>
-          <Button
-            variant="ghost"
-            className="min-h-10 text-white hover:bg-orange-700"
-            onClick={() => {
-              signOut()
-              setMe(null)
-            }}
-          >
-            Sign out
-          </Button>
+    <div className="min-h-dvh md:flex">
+      <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r border-zinc-200 bg-white p-4 md:flex">
+        <div className="mb-6 px-3">
+          <p className="text-base font-semibold tracking-tight">Gujarati Sweets</p>
+          <p className="text-xs text-zinc-500">Shop manager</p>
         </div>
-      </header>
-      <main className="mx-auto max-w-3xl p-4">
-        <p className="text-stone-700">Signed in as {me.username}.</p>
-      </main>
+        <nav className="space-y-1">
+          {PAGES.map((page) => (
+            <NavLink key={page.id} page={page} active={page.id === current.id} />
+          ))}
+        </nav>
+        {me && <p className="mt-auto px-3 text-xs text-zinc-500">{me.username} · {me.role}</p>}
+      </aside>
+
+      <div className="min-w-0 flex-1 pb-24 md:pb-0">
+        <header className="sticky top-0 z-10 flex items-center justify-between border-b border-zinc-200 bg-white/80 px-4 py-3 backdrop-blur md:hidden">
+          <p className="font-semibold tracking-tight">Gujarati Sweets</p>
+          {me && <p className="text-xs text-zinc-500">{me.role}</p>}
+        </header>
+        {import.meta.env.DEV && (
+          <div className="flex items-center justify-end gap-2 px-4 pt-3 text-xs text-zinc-500 md:px-8">
+            Dev view as
+            <Segmented
+              options={[{ value: 'owner', label: 'Owner' }, { value: 'staff', label: 'Staff' }]}
+              value={devRole}
+              onChange={(role) => {
+                devRoleStore.set(role)
+                clearCollections()
+              }}
+            />
+          </div>
+        )}
+        <main className="mx-auto max-w-4xl px-4 py-5 md:px-8 md:py-8">
+          {error ? (
+            <p className="text-sm text-red-600">
+              Could not reach the server: {error}{' '}
+              <button className="underline" onClick={loadMe}>
+                Retry
+              </button>
+            </p>
+          ) : me ? (
+            <ErrorBoundary key={current.id}>
+              <Page me={me} />
+            </ErrorBoundary>
+          ) : (
+            <Spinner />
+          )}
+        </main>
+      </div>
+
+      <nav className="fixed inset-x-0 bottom-0 z-10 flex border-t border-zinc-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
+        {PAGES.map((page) => (
+          <NavLink key={page.id} page={page} active={page.id === current.id} compact />
+        ))}
+      </nav>
     </div>
   )
 }

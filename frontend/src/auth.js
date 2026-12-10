@@ -1,7 +1,9 @@
 import { AWS_REGION, COGNITO_CLIENT_ID } from './config.js'
 
+// Tokens live in memory only: a page reload signs the user out.
+let saved = null
+
 const COGNITO_URL = `https://cognito-idp.${AWS_REGION}.amazonaws.com/`
-const STORAGE_KEY = 'gs.session'
 
 async function cognito(action, body) {
   const response = await fetch(COGNITO_URL, {
@@ -27,7 +29,7 @@ function saveTokens(result, previousRefreshToken) {
     refreshToken: result.RefreshToken || previousRefreshToken,
     expiresAt: Date.now() + (result.ExpiresIn - 60) * 1000,
   }
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(session))
+  saved = session
   return session
 }
 
@@ -54,11 +56,10 @@ export async function setNewPassword(username, newPassword, session) {
 }
 
 export function signOut() {
-  localStorage.removeItem(STORAGE_KEY)
+  saved = null
 }
 
 export async function getAccessToken() {
-  const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null')
   if (!saved) return null
   if (Date.now() < saved.expiresAt) return saved.accessToken
   try {

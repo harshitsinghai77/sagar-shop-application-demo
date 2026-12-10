@@ -1,0 +1,162 @@
+"""DynamoDB access. One table per entity type plus an append-only audit table.
+
+Every write goes through save_with_audit, which writes the entity and its audit records
+in one transaction (AUD-1), so a change can never exist without its history.
+"""
+
+import logging
+import os
+import uuid
+from datetime import UTC, datetime, timedelta, timezone
+from http import HTTPStatus
+from typing import Any
+
+import boto3
+from boto3.dynamodb.conditions import Key
+from botocore.exceptions import ClientError
+
+from backend.web import CONFLICT_MESSAGE, ApiError
+
+logger = logging.getLogger(__name__)
+
+TABLE_ENV = {"ITEM": "ITEMS_TABLE", "VENDOR": "VENDORS_TABLE", "AUDIT": "AUDIT_TABLE"}
+IST = timezone(timedelta(hours=5, minutes=30))  # India has no DST, so a fixed offset is exact.
+
+_resource = None
+
+
+def _dynamodb() -> Any:
+    global _resource
+    if _resource is None:
+        _resource = boto3.resource("dynamodb")
+    return _resource
+
+
+def table(kind: str) -> Any:
+    return _dynamodb().Table(os.environ[TABLE_ENV[kind]])
+
+
+def now_iso() -> str:
+    return datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def new_id() -> str:
+    return uuid.uuid4().hex
+
+
+def ist_date(iso_utc: str) -> str:
+    return datetime.fromisoformat(iso_utc).astimezone(IST).date().isoformat()
+
+
+def scan_all(kind: str, fields: tuple[str, ...] | None = None) -> list[dict[str, Any]]:
+    """All rows of a table. fields limits the attributes returned (ProjectionExpression).
+
+    Projection shrinks the response only; DynamoDB still bills the scan by full item size.
+    """
+    # shortcut: full scan, fine for a few hundred items or vendors, switch to a keyed query if a table grows past a few thousand rows.
+    items: list[dict[str, Any]] = []
+    kwargs: dict[str, Any] = {}
+    if fields:
+        names = {f"#f{i}": field for i, field in enumerate(fields)}
+        kwargs |= {"ProjectionExpression": ", ".join(names), "ExpressionAttributeNames": names}
+    while True:
+        page = table(kind).scan(**kwargs)
+        items.extend(page["Items"])
+        if "LastEvaluatedKey" not in page:
+            return items
+        kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+
+
+def get_item(kind: str, entity_id: str) -> dict[str, Any] | None:
+    return table(kind).get_item(Key={"id": entity_id}, ConsistentRead=True).get("Item")
+
+
+def _query_audit(pk: str) -> list[dict[str, Any]]:
+    records: list[dict[str, Any]] = []
+    kwargs: dict[str, Any] = {"KeyConditionExpression": Key("pk").eq(pk), "ScanIndexForward": False}
+    while True:
+        page = table("AUDIT").query(**kwargs)
+        records.extend(page["Items"])
+        if "LastEvaluatedKey" not in page:
+            return [_strip_keys(record) for record in records]
+        kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+
+
+def _strip_keys(record: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in record.items() if key != "pk"}
+
+
+def save_with_audit(
+    *,
+    kind: str,
+    item: dict[str, Any],
+    old: dict[str, Any] | None,
+    actor: str,
+    action: str,
+    extra: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Write item (create when old is None, else update guarded by version) plus its audit records.
+
+    extra adds more low-level TransactItems to the same transaction (e.g. a stock change or a
+    ConditionCheck). DynamoDB allows at most 100 items per transaction; this uses 3 plus extra.
+    """
+    at = now_iso()
+    item = {**item, "version": int(old["version"]) + 1 if old else 1, "updated_at": at, "updated_by": actor}
+    if old is None:
+        item |= {"created_at": at, "created_by": actor}
+        condition: dict[str, Any] = {"ConditionExpression": "attribute_not_exists(id)"}
+    else:
+        item |= {"created_at": old["created_at"], "created_by": old["created_by"]}
+        condition = {
+            "ConditionExpression": "#v = :expected",
+            "ExpressionAttributeNames": {"#v": "version"},
+            "ExpressionAttributeValues": {":expected": old["version"]},
+        }
+    record = {
+        "sk": f"{at}#{new_id()}",
+        "entity_type": kind,
+        "entity_id": item["id"],
+        "action": action,
+        "actor": actor,
+        "at": at,
+        "old": old,
+        "new": item,
+    }
+    audit_table = table("AUDIT").name
+    new_only = {"ConditionExpression": "attribute_not_exists(pk)"}
+    try:
+        # The resource's client serializes native Python values for us.
+        _dynamodb().meta.client.transact_write_items(
+            TransactItems=[
+                {"Put": {"TableName": table(kind).name, "Item": item, **condition}},
+                {"Put": {"TableName": audit_table, "Item": {"pk": f"{kind}#{item['id']}", **record}, **new_only}},
+                {"Put": {"TableName": audit_table, "Item": {"pk": f"DAY#{ist_date(at)}", **record}, **new_only}},
+                *(extra or []),
+            ]
+        )
+    except ClientError as error:
+        if error.response["Error"]["Code"] != "TransactionCanceledException":
+            raise
+        reasons = {reason.get("Code") for reason in error.response.get("CancellationReasons", [])}
+        if reasons & {"ConditionalCheckFailed", "TransactionConflict"}:
+            logger.info("Write conflict on %s %s", kind, item["id"])
+            raise ApiError(HTTPStatus.CONFLICT, CONFLICT_MESSAGE) from None
+        logger.error("Transaction cancelled on %s %s: %s", kind, item["id"], sorted(map(str, reasons)))
+        raise
+    logger.info("%s %s %s by %s", action, kind, item["id"], actor)
+    return item
+
+
+def update_action(old: dict[str, Any], active: bool) -> str:
+    """Audit action for an edit. Going inactive or active is logged apart from a plain update."""
+    if old["active"] == active:
+        return "update"
+    return "activate" if active else "deactivate"
+
+
+def history(kind: str, entity_id: str) -> list[dict[str, Any]]:
+    return _query_audit(f"{kind}#{entity_id}")
+
+
+def audit_log(day: str) -> list[dict[str, Any]]:
+    return _query_audit(f"DAY#{day}")
