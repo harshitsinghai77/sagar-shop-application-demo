@@ -18,7 +18,7 @@ MAX_PAST = timedelta(days=60)
 DEFAULT_RANGE_DAYS = 30
 PAYMENT_TYPES = ("on_delivery", "credit")
 PAYMENT_STATUSES = ("paid", "unpaid")
-COST_FIELDS = frozenset({"cost_paise", "line_total_paise", "total_paise", "unpaid_total_paise"})
+COST_FIELDS = frozenset({"cost_paise", "line_total_paise", "total_paise", "unpaid_total_paise", "loss_paise"})
 DELETED_MESSAGE = "This buy was deleted, so it can't be changed."
 ALREADY_DELETED_MESSAGE = "This buy was already deleted."
 STOCK_USED_MESSAGE = "Some of this stock was already sold or wasted, so this buy can't be deleted."

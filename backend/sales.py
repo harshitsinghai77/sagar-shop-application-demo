@@ -99,10 +99,10 @@ def _packs_by_batch(lines: list[dict[str, Any]]) -> Counter[str]:
     return packs
 
 
-def _stock_update(batch_id: str, packs: int, *, sell: bool) -> dict[str, Any]:
-    """A sale takes packs and must never leave a batch below zero (SELL-7). A void gives them back to a live batch."""
+def stock_update(batch_id: str, packs: int, *, take: bool) -> dict[str, Any]:
+    """A sale or wastage takes packs and must never leave a batch below zero (SELL-7, WASTE-1). A void gives them back."""
     table = db.table(purchases.BATCH).name
-    if sell:
+    if take:
         return {
             "Update": {
                 "TableName": table,
@@ -173,7 +173,7 @@ def create_sale(event: Event) -> Response:
         old=None,
         actor=user.username,
         action="create",
-        extra=[_stock_update(batch_id, count, sell=True) for batch_id, count in packs.items()],
+        extra=[stock_update(batch_id, count, take=True) for batch_id, count in packs.items()],
         extra_conflict=STOCK_CHANGED_MESSAGE,
     )
     return json_response(HTTPStatus.CREATED, saved)
@@ -212,18 +212,26 @@ def void_sale(event: Event) -> Response:
         old=old,
         actor=user.username,
         action="void",
-        extra=[_stock_update(batch_id, count, sell=False) for batch_id, count in _packs_by_batch(old["lines"]).items()],
+        extra=[stock_update(batch_id, count, take=False) for batch_id, count in _packs_by_batch(old["lines"]).items()],
     )
     return json_response(HTTPStatus.OK, saved)
 
 
 def stock(event: Event) -> Response:
-    """SELL-7: packs left per item and pack size, summed over live batches with stock."""
+    """SELL-7, STOCK-2: packs left per item and pack size over live batches, and the items that are low or out."""
     current_user(event)
     condition = Attr("deleted").eq(False) & Attr("quantity_left").gt(0)
     rows = db.scan_all(purchases.BATCH, fields=("item_id", "pack_size", "quantity_left"), condition=condition)
     packs: Counter[tuple[str, str]] = Counter()
+    per_item: Counter[str] = Counter()
     for row in rows:
         packs[(row["item_id"], row["pack_size"])] += int(row["quantity_left"])
+        per_item[row["item_id"]] += int(row["quantity_left"])
     body = [{"item_id": i, "pack_size": p, "packs_left": n} for (i, p), n in sorted(packs.items())]
-    return json_response(HTTPStatus.OK, {"stock": body})
+    low = []
+    for item in db.scan_all(items.ENTITY, fields=("id", "active", "low_stock_threshold")):
+        left, threshold = per_item[item["id"]], int(item["low_stock_threshold"])
+        # Threshold 0 means no low alert, but out of stock always shows. Merged items are inactive, so active drops them.
+        if item["active"] and (left == 0 or (threshold and left <= threshold)):
+            low.append(item["id"])
+    return json_response(HTTPStatus.OK, {"stock": body, "low": sorted(low)})
