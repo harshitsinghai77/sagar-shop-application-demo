@@ -100,7 +100,7 @@ def create_wastage(event: Event) -> Response:
         old=None,
         actor=user.username,
         action="create",
-        extra=[sales.stock_update(batch["id"], quantity, take=True)],
+        extra=[sales.stock_update(batch["id"], quantity, take=True, expect_left=left if reason == COUNT_REASON else None)],
         extra_conflict=STOCK_CHANGED_MESSAGE,
     )
     return json_response(HTTPStatus.CREATED, purchases.for_user(user, saved))

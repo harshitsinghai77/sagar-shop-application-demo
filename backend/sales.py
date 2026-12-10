@@ -99,17 +99,23 @@ def _packs_by_batch(lines: list[dict[str, Any]]) -> Counter[str]:
     return packs
 
 
-def stock_update(batch_id: str, packs: int, *, take: bool) -> dict[str, Any]:
-    """A sale or wastage takes packs and must never leave a batch below zero (SELL-7, WASTE-1). A void gives them back."""
+def stock_update(batch_id: str, packs: int, *, take: bool, expect_left: int | None = None) -> dict[str, Any]:
+    """A sale or wastage takes packs and must never leave a batch below zero (SELL-7, WASTE-1). A void gives them back.
+    expect_left: a stock count fails if the batch changed since it was read (STOCK-3)."""
     table = db.table(purchases.BATCH).name
     if take:
+        condition = "quantity_left >= :q AND deleted = :no"
+        values: dict[str, Any] = {":q": packs, ":no": False}
+        if expect_left is not None:
+            condition += " AND quantity_left = :expected"
+            values[":expected"] = expect_left
         return {
             "Update": {
                 "TableName": table,
                 "Key": {"id": batch_id},
                 "UpdateExpression": "SET quantity_left = quantity_left - :q",
-                "ConditionExpression": "quantity_left >= :q AND deleted = :no",
-                "ExpressionAttributeValues": {":q": packs, ":no": False},
+                "ConditionExpression": condition,
+                "ExpressionAttributeValues": values,
             }
         }
     return {
