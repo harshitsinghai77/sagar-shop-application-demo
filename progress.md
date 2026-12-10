@@ -27,9 +27,9 @@ Stage: POC for client feedback. Core flow per feature, polished UI, no extras.
 | Milestone | Branch | Status | Notes |
 | --- | --- | --- | --- |
 | M0 Setup | `feature/m0-setup` | Done | Stack deployed once in us-east-1. Login code exists but auth is parked. |
-| M1 Master data | `feature/m1-master-data` | In review | Items, vendors, audit history, Activity and Alerts pages. Not browser-tested: Active toggle, Activity, Alerts at phone width. |
-| M2 Stock in | `feature/m2-buy-entry` | In progress | Backend done, reviewed, checks pass. Buy UI built; browser test partly done (a buy was created and marked paid), rest still to test. |
-| M3 Stock out | `feature/m3-sell-entry` | Not started | |
+| M1 Master data | `feature/m1-master-data` | Done | Items, vendors, audit history, Activity and Alerts pages. Not browser-tested: Active toggle, Activity, Alerts at phone width. |
+| M2 Stock in | `feature/m2-buy-entry` | Done | Merged to main. |
+| M3 Stock out | `feature/m3-sell-entry` | In review | Sell page (default), oldest-batch-first stock, discounts, late entry, owner void, `/api/stock`. Backend reviewed, checks pass. Owner to check the UI manually. |
 | M4 Stock control | `feature/m4-stock-wastage` | Not started | |
 | M5 Alerts and complaints | `feature/m5-expiry-complaints` | Not started | |
 | M6 Audit | `feature/m6-audit` | Not started | |
@@ -38,12 +38,12 @@ Stage: POC for client feedback. Core flow per feature, polished UI, no extras.
 
 ## Not deployed yet
 
-The deployed stack has pre-review M1 code. Waiting for deploy: M1 review fixes, M2 routes, narrower IAM, DynamoDB timeouts. The `purchases` and `batches` tables were created with the CLI and must be imported into CDK before the next `cdk deploy`.
+The deployed stack has pre-review M1 code. Waiting for deploy: M1 review fixes, M2 and M3 routes, narrower IAM, DynamoDB timeouts. The `purchases`, `batches` and `sales` tables were created with the CLI and must be imported into CDK before the next `cdk deploy`.
 
 ## Next session
 
-1. Finish the M2 browser test: staff hides costs, vendor Purchases tab, delete a buy, plus the M1 leftovers. Fix what it finds.
-2. Owner confirms the M2 defaults and the UI questions: can staff mark paid, should deleted buys be listable.
-3. Pause for the owner's manual check, then M3 sell entry (write `docs/m3-sell-entry.md` first).
+1. Owner checks the Sell screens manually; fix what they find, then merge M3.
+2. M4 stock view and wastage (reuse `/api/stock`).
+3. Open: M2 defaults, can staff mark buys paid, should staff see the discount amount.
 
 Test data left in AWS: buys `UITEST-1` (paid) and `UITEST-2` (unpaid).
