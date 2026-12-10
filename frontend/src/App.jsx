@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, devRoleStore } from './api.js'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
-import { BellIcon, BoxIcon, ClockIcon, InboxIcon, TruckIcon } from './components/icons.jsx'
+import { BellIcon, BoxIcon, ClockIcon, InboxIcon, ReceiptIcon, TruckIcon } from './components/icons.jsx'
 import { Segmented, Spinner } from './components/ui.jsx'
 import { useStore } from './lib/state.js'
 import { clearCollections } from './lib/store.js'
@@ -9,9 +9,11 @@ import Activity from './pages/Activity.jsx'
 import Alerts from './pages/Alerts.jsx'
 import Buy from './pages/Buy.jsx'
 import Items from './pages/Items.jsx'
+import Sell from './pages/Sell.jsx'
 import Vendors from './pages/Vendors.jsx'
 
 const PAGES = [
+  { id: 'sell', label: 'Sell', icon: ReceiptIcon, component: Sell },
   { id: 'items', label: 'Items', icon: BoxIcon, component: Items },
   { id: 'buy', label: 'Buy', icon: InboxIcon, component: Buy },
   { id: 'vendors', label: 'Vendors', icon: TruckIcon, component: Vendors },
