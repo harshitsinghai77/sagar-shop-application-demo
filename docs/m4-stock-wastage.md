@@ -34,7 +34,7 @@ Labels for the UI: Dropped/damaged, Expired, Spoiled, Staff error, Customer retu
 
 ## Transactions
 
-- Create: `db.save_with_audit(kind="WASTE", ...)` with one extra batch Update `SET quantity_left = quantity_left - :q` and the condition `quantity_left >= :q AND deleted = false`. If the condition fails, 409 "Only N packs left in this batch." (fetch the batch again to get N; "pack" when 1).
+- Create: `db.save_with_audit(kind="WASTE", ...)` with one extra batch Update `SET quantity_left = quantity_left - :q` and the condition `quantity_left >= :q AND deleted = false`. The API checks the packs left first and returns 409 "Only N packs left in this batch." ("pack" when 1). If the transaction condition still fails (stock changed in between), 409 "Stock changed while saving. Check the quantities and try again." A stock count also requires `quantity_left` to still equal the value it was computed from.
 - Void (owner): the wastage Put with `deleted=true`, audit records, and the batch Update `SET quantity_left = quantity_left + :q` with the condition `deleted = false`. Audit action `"void"`. Second void: 409 "This wastage entry was already voided."
 
 ## API (signed-in users; owner and staff unless noted)
