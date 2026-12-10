@@ -1,0 +1,8 @@
+{
+  "name": "gujrati-sweets-infra",
+  "private": true,
+  "description": "Holds the CDK CLI locally so nothing is installed globally. Stack code is Python in app.py.",
+  "devDependencies": {
+    "aws-cdk": "^2.1149.0"
+  }
+}

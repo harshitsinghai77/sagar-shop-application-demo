@@ -12,6 +12,10 @@ Statuses: Not started, In progress, In review, Done.
 | 2026-12-08 | One environment, treated as production. HTTP API with Cognito JWT authorizer. One `api` Lambda, Python 3.15, arm64, no VPC. |
 | 2026-12-08 | No AWS Lambda Powertools. Standard library `logging`. |
 | 2026-12-08 | CloudFront with default cloudfront.net domain for now. |
+| 2026-12-09 | No DynamoDB PITR for now (extra cost). NFR-4 backups deferred. |
+| 2026-12-09 | DynamoDB: pk/sk only, no GSI (GSIs bill extra writes and storage). Lists use collection partitions such as `pk=ITEM`. |
+| 2026-12-09 | UI: Tailwind CSS with small in-house components, no extra component library. |
+| 2026-12-09 | `/api/*` is served through CloudFront on the same origin as the site, so the browser needs no CORS. |
 
 ## Milestones
 
@@ -33,7 +37,7 @@ Statuses: Not started, In progress, In review, Done.
 - [x] `.gitignore` (includes `env/`, `node_modules/`, `.kiro/`)
 - [x] `AGENTS.md` and `progress.md`
 - [x] Python requirements files
-- [ ] Local Python HTTP harness (stdlib only)
+- [x] Local Python HTTP harness (stdlib only): `backend/app.py`, `scripts/local_server.py`, `scripts/check_local_api.py`
 - [ ] Vite + React + Tailwind frontend scaffold
 - [ ] CDK infrastructure (us-east-1): DynamoDB, Cognito, HTTP API, Lambda, S3, CloudFront, Budgets
 - [ ] Username and password login (AUTH-1)

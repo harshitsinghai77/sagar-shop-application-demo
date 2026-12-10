@@ -11,6 +11,9 @@ dist/
 cdk.out/
 .cdk.staging/
 
+# Repo-local caches and temp (npm, pip, jsii)
+.cache/
+
 # Secrets and local config
 .env
 .env.*
@@ -30,3 +33,6 @@ npm-debug.log*
 Thumbs.db
 .vscode/
 .idea/
+
+# CDK deploy outputs (regenerated on each deploy)
+infra/outputs.json

@@ -1,0 +1,159 @@
+"""CDK app: one stack, one environment (treated as production), us-east-1."""
+
+import sys
+from pathlib import Path
+
+import aws_cdk as cdk
+from aws_cdk import (
+    aws_apigatewayv2 as apigw,
+    aws_apigatewayv2_authorizers as authorizers,
+    aws_apigatewayv2_integrations as integrations,
+    aws_cloudfront as cloudfront,
+    aws_cloudfront_origins as origins,
+    aws_cognito as cognito,
+    aws_dynamodb as dynamodb,
+    aws_lambda as lambda_,
+    aws_logs as logs,
+    aws_s3 as s3,
+)
+from constructs import Construct
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT))
+
+from backend.app import ROUTES  # noqa: E402
+from backend.routes import PUBLIC_ROUTES  # noqa: E402
+
+TABLE_NAME = "gujarati-sweets-shop"
+
+
+class ShopStack(cdk.Stack):
+    def __init__(self, scope: Construct, construct_id: str, **kwargs) -> None:
+        super().__init__(scope, construct_id, **kwargs)
+
+        table = dynamodb.TableV2(
+            self,
+            "Table",
+            table_name=TABLE_NAME,
+            partition_key=dynamodb.Attribute(name="pk", type=dynamodb.AttributeType.STRING),
+            sort_key=dynamodb.Attribute(name="sk", type=dynamodb.AttributeType.STRING),
+            billing=dynamodb.Billing.on_demand(),
+            deletion_protection=True,
+            removal_policy=cdk.RemovalPolicy.RETAIN,
+        )
+
+        user_pool = cognito.UserPool(
+            self,
+            "UserPool",
+            user_pool_name="gujarati-sweets-users",
+            feature_plan=cognito.FeaturePlan.ESSENTIALS,
+            self_sign_up_enabled=False,
+            sign_in_aliases=cognito.SignInAliases(username=True),
+            sign_in_case_sensitive=False,
+            account_recovery=cognito.AccountRecovery.NONE,
+            password_policy=cognito.PasswordPolicy(min_length=8, require_symbols=False, require_uppercase=False),
+            deletion_protection=True,
+            removal_policy=cdk.RemovalPolicy.RETAIN,
+        )
+        for group in ("owner", "staff"):
+            cognito.CfnUserPoolGroup(self, f"Group-{group}", user_pool_id=user_pool.user_pool_id, group_name=group)
+        client = user_pool.add_client(
+            "WebClient",
+            auth_flows=cognito.AuthFlow(user_password=True),
+            generate_secret=False,
+            prevent_user_existence_errors=True,
+            access_token_validity=cdk.Duration.hours(1),
+            id_token_validity=cdk.Duration.hours(1),
+            refresh_token_validity=cdk.Duration.days(7),
+        )
+
+        log_group = logs.LogGroup(
+            self, "ApiLogs", retention=logs.RetentionDays.ONE_MONTH, removal_policy=cdk.RemovalPolicy.DESTROY
+        )
+        function = lambda_.Function(
+            self,
+            "ApiFunction",
+            runtime=lambda_.Runtime.PYTHON_3_15,
+            architecture=lambda_.Architecture.ARM_64,
+            handler="backend.app.lambda_handler",
+            code=lambda_.Code.from_asset(
+                str(REPO_ROOT), exclude=["*", ".*", "!backend", "!backend/*.py", "**/__pycache__"]
+            ),
+            memory_size=128,
+            timeout=cdk.Duration.seconds(10),
+            log_group=log_group,
+            environment={"TABLE_NAME": table.table_name, "USER_POOL_ID": user_pool.user_pool_id},
+        )
+        table.grant_read_write_data(function)
+
+        http_api = apigw.HttpApi(self, "HttpApi", create_default_stage=False)
+        apigw.HttpStage(
+            self,
+            "DefaultStage",
+            http_api=http_api,
+            stage_name="$default",
+            auto_deploy=True,
+            throttle=apigw.ThrottleSettings(rate_limit=20, burst_limit=40),
+        )
+        jwt = authorizers.HttpJwtAuthorizer(
+            "CognitoJwt",
+            f"https://cognito-idp.{self.region}.amazonaws.com/{user_pool.user_pool_id}",
+            jwt_audience=[client.user_pool_client_id],
+        )
+        integration = integrations.HttpLambdaIntegration("ApiIntegration", function)
+        for route_key in ROUTES:
+            method, path = route_key.split(" ", 1)
+            http_api.add_routes(
+                path=path,
+                methods=[apigw.HttpMethod(method)],
+                integration=integration,
+                authorizer=apigw.HttpNoneAuthorizer() if route_key in PUBLIC_ROUTES else jwt,
+            )
+
+        site_bucket = s3.Bucket(
+            self,
+            "SiteBucket",
+            block_public_access=s3.BlockPublicAccess.BLOCK_ALL,
+            encryption=s3.BucketEncryption.S3_MANAGED,
+            enforce_ssl=True,
+            removal_policy=cdk.RemovalPolicy.RETAIN,
+        )
+        api_domain = f"{http_api.api_id}.execute-api.{self.region}.amazonaws.com"
+        distribution = cloudfront.Distribution(
+            self,
+            "Site",
+            default_root_object="index.html",
+            price_class=cloudfront.PriceClass.PRICE_CLASS_ALL,
+            default_behavior=cloudfront.BehaviorOptions(
+                origin=origins.S3BucketOrigin.with_origin_access_control(site_bucket),
+                viewer_protocol_policy=cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+            ),
+            additional_behaviors={
+                "/api/*": cloudfront.BehaviorOptions(
+                    origin=origins.HttpOrigin(api_domain),
+                    viewer_protocol_policy=cloudfront.ViewerProtocolPolicy.HTTPS_ONLY,
+                    allowed_methods=cloudfront.AllowedMethods.ALLOW_ALL,
+                    cache_policy=cloudfront.CachePolicy.CACHING_DISABLED,
+                    origin_request_policy=cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
+                )
+            },
+            error_responses=[
+                cloudfront.ErrorResponse(http_status=403, response_http_status=200, response_page_path="/index.html")
+            ],
+        )
+
+        for name, value in {
+            "TableName": table.table_name,
+            "UserPoolId": user_pool.user_pool_id,
+            "UserPoolClientId": client.user_pool_client_id,
+            "ApiUrl": http_api.api_endpoint,
+            "SiteBucketName": site_bucket.bucket_name,
+            "SiteUrl": f"https://{distribution.distribution_domain_name}",
+            "DistributionId": distribution.distribution_id,
+        }.items():
+            cdk.CfnOutput(self, name, value=value)
+
+
+app = cdk.App()
+ShopStack(app, "GujaratiSweets", env=cdk.Environment(region="us-east-1"))
+app.synth()
