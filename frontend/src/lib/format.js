@@ -45,3 +45,13 @@ export const formatDay = (date) => day.format(new Date(`${date}T00:00:00Z`))
 export const PAYMENT_LABELS = { on_delivery: 'Pay on delivery', credit: 'Credit', paid: 'Paid', unpaid: 'Unpaid' }
 export const PAYMENT_MODE_LABELS = { cash: 'Cash', upi: 'UPI', card: 'Card' }
 export const PACK_LABELS = { '250g': '250 g', '500g': '500 g', '1kg': '1 kg', '2kg': '2 kg', '5kg': '5 kg', piece: 'Piece' }
+export const WASTE_REASON_LABELS = {
+  damaged: 'Dropped/damaged',
+  expired: 'Expired',
+  spoiled: 'Spoiled',
+  staff_error: 'Staff error',
+  customer_return: 'Customer return',
+  other: 'Other',
+  count_difference: 'Stock count difference',
+}
+export const packWord = (n) => (n === 1 ? 'pack' : 'packs')

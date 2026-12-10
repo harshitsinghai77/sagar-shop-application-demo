@@ -25,7 +25,7 @@ function soldAtError(iso) {
 /** Discount on one line in paise. Only a charged price below standard counts. Integer math only. */
 const discountOf = (line) => (line.charged < line.standard ? (line.standard - line.charged) * line.quantity : 0)
 
-function Stepper({ label, value, max, onChange }) {
+export function Stepper({ label, value, max, onChange }) {
   const button = 'flex size-11 items-center justify-center rounded-lg bg-zinc-100 text-xl font-medium text-zinc-800 hover:bg-zinc-200 disabled:opacity-40'
   return (
     <div className="flex items-center gap-1">

@@ -68,6 +68,12 @@ export const ReceiptIcon = (p) => (
     <path d="M9 8h6M9 12h6" />
   </Icon>
 )
+export const LayersIcon = (p) => (
+  <Icon {...p}>
+    <path d="m12 3 9 5-9 5-9-5 9-5Z" />
+    <path d="m3 13 9 5 9-5" />
+  </Icon>
+)
 export const BellIcon = (p) => (
   <Icon {...p}>
     <path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15L6 16Z" />
