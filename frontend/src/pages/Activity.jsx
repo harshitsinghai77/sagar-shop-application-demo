@@ -4,7 +4,7 @@ import { actionLabel, ChangeList } from '../components/History.jsx'
 import { EmptyState, Input, Notice, PageHeader, Spinner } from '../components/ui.jsx'
 import { formatDateTime, formatRupees, todayIST } from '../lib/format.js'
 
-const KIND_LABELS = { ITEM: 'Item', VENDOR: 'Vendor', PURCHASE: 'Buy', SALE: 'Sale', WASTE: 'Wastage' }
+const KIND_LABELS = { ITEM: 'Item', VENDOR: 'Vendor', PURCHASE: 'Buy', SALE: 'Sale', WASTE: 'Wastage', COMPLAINT: 'Complaint', BATCH: 'Batch' }
 
 /** AUD-3: every change made on one day, newest first. Read-only for everyone. */
 export default function Activity() {
