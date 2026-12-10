@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, devRoleStore } from './api.js'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
-import { BellIcon, BoxIcon, ClockIcon, InboxIcon, LayersIcon, ReceiptIcon, TruckIcon } from './components/icons.jsx'
+import { BellIcon, BoxIcon, ClockIcon, InboxIcon, LayersIcon, MessageIcon, ReceiptIcon, TruckIcon } from './components/icons.jsx'
+import ExpiryBanner from './components/ExpiryBanner.jsx'
 import { Segmented, Spinner } from './components/ui.jsx'
 import { useStore } from './lib/state.js'
-import { clearCollections } from './lib/store.js'
+import { clearCollections, useExpiry } from './lib/store.js'
 import Activity from './pages/Activity.jsx'
 import Alerts from './pages/Alerts.jsx'
 import Buy from './pages/Buy.jsx'
+import Complaints from './pages/Complaints.jsx'
 import Items from './pages/Items.jsx'
 import Sell from './pages/Sell.jsx'
 import Stock from './pages/Stock.jsx'
@@ -17,6 +19,7 @@ const PAGES = [
   { id: 'sell', label: 'Sell', icon: ReceiptIcon, component: Sell },
   { id: 'buy', label: 'Buy', icon: InboxIcon, component: Buy },
   { id: 'stock', label: 'Stock', icon: LayersIcon, component: Stock },
+  { id: 'complaints', label: 'Complaints', icon: MessageIcon, component: Complaints },
   { id: 'items', label: 'Items', icon: BoxIcon, component: Items },
   { id: 'vendors', label: 'Vendors', icon: TruckIcon, component: Vendors },
   { id: 'alerts', label: 'Alerts', icon: BellIcon, component: Alerts },
@@ -24,7 +27,8 @@ const PAGES = [
 ]
 
 function useHashPage() {
-  const read = () => window.location.hash.replace('#/', '').split('/')[0] || PAGES[0].id
+  // Sub-routes (#/stock/<id>) and query strings (#/complaints?batch_id=) do not change the page.
+  const read = () => window.location.hash.replace('#/', '').split(/[/?]/)[0] || PAGES[0].id
   const [page, setPage] = useState(read)
   useEffect(() => {
     const onHash = () => setPage(read())
@@ -69,6 +73,13 @@ export default function App() {
   const current = PAGES.find((p) => p.id === pageId) || PAGES[0]
   const Page = current.component
 
+  // Stock changes on every page (buys, sales, wastage), so the banner refreshes on each page change.
+  const expiry = useExpiry()
+  const reloadExpiry = expiry.reload
+  useEffect(() => {
+    reloadExpiry()
+  }, [pageId, reloadExpiry])
+
   return (
     <div className="min-h-dvh md:flex">
       <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r border-zinc-200 bg-white p-4 md:flex">
@@ -103,6 +114,7 @@ export default function App() {
           </div>
         )}
         <main className="mx-auto max-w-4xl px-4 py-5 md:px-8 md:py-8">
+          <ExpiryBanner />
           {error ? (
             <p className="text-sm text-red-600">
               Could not reach the server: {error}{' '}
