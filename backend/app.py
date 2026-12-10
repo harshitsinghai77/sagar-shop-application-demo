@@ -6,7 +6,7 @@ from datetime import date
 from http import HTTPStatus
 from typing import Any
 
-from backend import complaints, db, expiry, items, purchases, sales, vendors, wastage
+from backend import complaints, db, expiry, items, purchases, reports, sales, vendors, wastage
 from backend.web import ApiError, Event, Response, User, current_user, json_response, path_param
 
 logging.getLogger().setLevel(logging.INFO)
@@ -102,6 +102,7 @@ ROUTES: dict[str, Handler] = {
     "GET /api/complaints": complaints.list_complaints,
     "GET /api/complaints/{id}": complaints.get_complaint,
     "PUT /api/complaints/{id}": complaints.update_complaint,
+    "GET /api/reports": reports.get_report,
 }
 
 

@@ -92,3 +92,15 @@ export const BellIcon = (p) => (
     <path d="M10 20a2 2 0 0 0 4 0" />
   </Icon>
 )
+export const HomeIcon = (p) => (
+  <Icon {...p}>
+    <path d="M3 11 12 4l9 7" />
+    <path d="M5.5 9.5V20h13V9.5" />
+  </Icon>
+)
+export const ChartIcon = (p) => (
+  <Icon {...p}>
+    <path d="M4 20h16" />
+    <path d="M7 16v-5M12 16V7M17 16v-9" />
+  </Icon>
+)
