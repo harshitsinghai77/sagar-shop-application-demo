@@ -1,0 +1,311 @@
+import { useState } from 'react'
+import { api, ApiError } from '../api.js'
+import { formatRupees, istToUtcIso, PACK_LABELS, PAYMENT_MODE_LABELS, todayIST, toPaise, toRupeesText, utcIsoToIst } from '../lib/format.js'
+import Combobox, { normalize } from './Combobox.jsx'
+import { XIcon } from './icons.jsx'
+import { Badge, Button, Field, Input, Notice } from './ui.jsx'
+
+const MAX_LINES = 30 // server limit: 30 lines per sale
+const MAX_QTY = 1000 // server limit: quantity per line
+const MAX_PAISE = 10000000 // server limit: Rs 1,00,000 per pack
+const MODES = Object.keys(PAYMENT_MODE_LABELS)
+const DAY_MS = 24 * 60 * 60 * 1000
+const packWord = (n) => (n === 1 ? 'pack' : 'packs')
+
+let lineCounter = 0
+
+/** Server rules for a late entry: at most 10 minutes ahead, at most 7 days back. */
+function soldAtError(iso) {
+  const ms = Date.parse(iso)
+  if (ms > Date.now() + 10 * 60 * 1000) return 'The sale time cannot be in the future'
+  if (ms < Date.now() - 7 * DAY_MS) return 'A sale can be entered up to 7 days late'
+  return ''
+}
+
+/** Discount on one line in paise. Only a charged price below standard counts. Integer math only. */
+const discountOf = (line) => (line.charged < line.standard ? (line.standard - line.charged) * line.quantity : 0)
+
+function Stepper({ label, value, max, onChange }) {
+  const button = 'flex size-11 items-center justify-center rounded-lg bg-zinc-100 text-xl font-medium text-zinc-800 hover:bg-zinc-200 disabled:opacity-40'
+  return (
+    <div className="flex items-center gap-1">
+      <button type="button" aria-label={`Fewer ${label}`} className={button} disabled={value <= 1} onClick={() => onChange(value - 1)}>
+        −
+      </button>
+      <span className="w-10 text-center text-base font-semibold tabular-nums" aria-live="polite">
+        {value}
+      </span>
+      <button type="button" aria-label={`More ${label}`} className={button} disabled={value >= max} onClick={() => onChange(value + 1)}>
+        +
+      </button>
+    </div>
+  )
+}
+
+/** Tap the price to change it. Blur or Enter keeps the new price; an invalid amount is dropped. */
+function PriceEdit({ value, standard, onChange }) {
+  const [draft, setDraft] = useState(null)
+  if (draft !== null) {
+    return (
+      <div className="flex items-center gap-2 text-sm text-zinc-600">
+        <span>₹ per pack</span>
+        <Input
+          name="price"
+          inputMode="decimal"
+          aria-label="Price per pack"
+          autoFocus
+          value={draft}
+          className="w-28"
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+          onBlur={() => {
+            const paise = toPaise(draft)
+            if (paise !== null && paise <= MAX_PAISE && paise !== value) onChange(paise)
+            setDraft(null)
+          }}
+        />
+      </div>
+    )
+  }
+  const discounted = value < standard
+  return (
+    <button type="button" onClick={() => setDraft(toRupeesText(value))} className="flex flex-wrap items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-zinc-100">
+      {discounted && <s className="text-zinc-400">{formatRupees(standard)}</s>}
+      <span className="font-medium text-zinc-800">{formatRupees(value)}</span>
+      <span className="text-zinc-500">per pack</span>
+      {discounted && <Badge tone="amber">Discount</Badge>}
+    </button>
+  )
+}
+
+function CartLine({ line, left, onChange, onRemove }) {
+  const pack = PACK_LABELS[line.packSize]
+  const short = line.quantity > left
+  return (
+    <li className="py-4">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="font-medium">{line.itemName}</p>
+          <p className="text-sm text-zinc-500">{pack}</p>
+        </div>
+        <button type="button" onClick={onRemove} aria-label={`Remove ${line.itemName} ${pack}`} className="-mt-1 -mr-2 rounded-lg p-2 text-zinc-500 hover:bg-zinc-100">
+          <XIcon className="size-4" />
+        </button>
+      </div>
+      <div className="mt-3 flex items-center justify-between gap-3">
+        <Stepper label={`packs of ${line.itemName} ${pack}`} value={line.quantity} max={Math.min(MAX_QTY, left)} onChange={(quantity) => onChange({ quantity })} />
+        <p className="text-base font-semibold tabular-nums">{formatRupees(line.quantity * line.charged)}</p>
+      </div>
+      <div className="mt-1">
+        <PriceEdit value={line.charged} standard={line.standard} onChange={(charged) => onChange({ charged })} />
+      </div>
+      {line.error && (
+        <p role="alert" className="mt-2 text-sm text-red-600">
+          {line.error}
+        </p>
+      )}
+      {!line.error && short && <p className="mt-2 text-sm text-amber-700">Only {left} {packWord(left)} left. Lower the quantity before saving.</p>}
+    </li>
+  )
+}
+
+/** Pack chips for the picked item, each with its standard price and packs left. */
+function PackChoices({ item, packsLeft, onPick }) {
+  const allOut = item.pack_sizes.every((p) => packsLeft(item.id, p.size) === 0)
+  return (
+    <div className="rounded-xl bg-zinc-50 p-3">
+      <div className="flex items-center justify-between gap-2">
+        <p className="font-medium">{item.name}</p>
+        {allOut && <Badge tone="red">Out of stock</Badge>}
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {item.pack_sizes.map((pack) => {
+          const left = packsLeft(item.id, pack.size)
+          return (
+            <button
+              key={pack.size}
+              type="button"
+              disabled={left === 0}
+              onClick={() => onPick(pack)}
+              className="flex min-w-28 flex-col items-start rounded-lg bg-white px-3 py-2 text-left ring-1 ring-inset ring-zinc-200 transition hover:ring-zinc-400 disabled:opacity-50"
+            >
+              <span className="text-sm font-semibold">
+                {PACK_LABELS[pack.size]} · {formatRupees(pack.price_paise)}
+              </span>
+              <span className="text-xs text-zinc-500">{left === 0 ? 'Out of stock' : `${left} left`}</span>
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+/** SELL-6: the sale is recorded as now, unless the counter enters one that happened earlier. */
+function SaleTime({ lateAt, onChange }) {
+  if (!lateAt) {
+    return (
+      <div className="flex items-center justify-between text-sm">
+        <span className="text-zinc-600">
+          Sold at <span className="font-medium text-zinc-900">Now</span>
+        </span>
+        <button type="button" onClick={() => onChange(utcIsoToIst(new Date().toISOString()))} className="rounded-md px-2 py-1.5 font-medium text-zinc-900 underline underline-offset-4 hover:bg-zinc-100">
+          Change
+        </button>
+      </div>
+    )
+  }
+  return (
+    <div className="space-y-3 rounded-xl bg-zinc-50 p-3">
+      <div className="flex items-center justify-between">
+        <p className="text-sm font-medium text-zinc-800">Sale time</p>
+        <button type="button" onClick={() => onChange(null)} className="rounded-md px-2 py-1.5 text-sm font-medium text-zinc-900 underline underline-offset-4 hover:bg-zinc-100">
+          Use now
+        </button>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Date">
+          <Input type="date" name="sold_date" max={todayIST()} value={lateAt.date} onChange={(e) => onChange({ ...lateAt, date: e.target.value })} />
+        </Field>
+        <Field label="Time">
+          <Input type="time" name="sold_time" value={lateAt.time} onChange={(e) => onChange({ ...lateAt, time: e.target.value })} />
+        </Field>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * The counter cart (SELL-1 to SELL-7). Lines are kept in the browser until saved.
+ * packsLeft(itemId, packSize) comes from the stock list. onSaved(sale) runs after a save, refresh() after a stock conflict.
+ */
+export default function SaleCart({ items, packsLeft, onSaved, refresh }) {
+  const [lines, setLines] = useState([])
+  const [text, setText] = useState('')
+  const [mode, setMode] = useState(null)
+  const [modeMissing, setModeMissing] = useState(false)
+  const [lateAt, setLateAt] = useState(null)
+  const [notice, setNotice] = useState('')
+  const [saving, setSaving] = useState(false)
+
+  const options = items.filter((i) => i.active && !i.merged_into).map((i) => ({ value: i.id, label: i.name, hint: i.category, item: i }))
+  const picked = options.find((o) => normalize(o.label) === normalize(text))?.item
+  const total = lines.reduce((sum, line) => sum + line.quantity * line.charged, 0)
+  const discount = lines.reduce((sum, line) => sum + discountOf(line), 0)
+
+  function changeLine(key, patch) {
+    setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch, error: '' } : l)))
+  }
+
+  function addPack(item, pack) {
+    const left = packsLeft(item.id, pack.size)
+    const existing = lines.find((l) => l.itemId === item.id && l.packSize === pack.size)
+    if (existing) {
+      if (existing.quantity >= left) return setNotice(`Only ${left} ${packWord(left)} of ${item.name} ${PACK_LABELS[pack.size]} left.`)
+      changeLine(existing.key, { quantity: existing.quantity + 1 })
+    } else {
+      if (lines.length >= MAX_LINES) return setNotice(`A sale can have up to ${MAX_LINES} items.`)
+      const line = { key: ++lineCounter, itemId: item.id, itemName: item.name, packSize: pack.size, quantity: 1, standard: pack.price_paise, charged: pack.price_paise, error: '' }
+      setLines((ls) => [...ls, line])
+    }
+    setNotice('')
+    setText('')
+  }
+
+  async function save() {
+    setNotice('')
+    if (!mode) return setModeMissing(true)
+    let soldAt
+    if (lateAt) {
+      soldAt = istToUtcIso(lateAt.date, lateAt.time)
+      const problem = soldAt ? soldAtError(soldAt) : 'Pick a valid date and time'
+      if (problem) return setNotice(problem)
+    }
+    setSaving(true)
+    try {
+      const sale = await api('/sales', {
+        method: 'POST',
+        body: {
+          ...(soldAt && { sold_at: soldAt }),
+          payment_mode: mode,
+          lines: lines.map((l) => ({ item_id: l.itemId, pack_size: l.packSize, quantity: l.quantity, charged_price_paise: l.charged })),
+        },
+      })
+      setLines([])
+      setMode(null)
+      setModeMissing(false)
+      setLateAt(null)
+      onSaved(sale)
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        refresh()
+        const stock = err.body?.stock
+        const hit = lines.find((l) => stock && l.itemId === stock.item_id && l.packSize === stock.pack_size)
+        if (hit) setLines((ls) => ls.map((l) => (l.key === hit.key ? { ...l, error: err.message } : l)))
+        else setNotice(err.message)
+      } else {
+        setNotice(err instanceof ApiError ? err.message : 'Could not save the sale. Try again.')
+      }
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <section aria-label="New sale" className="rounded-2xl bg-white ring-1 ring-zinc-200">
+      <div className="space-y-4 p-4 md:p-5">
+        <Field label="Add item">
+          <Combobox name="item" value={text} onChange={setText} options={options} onSelect={(o) => setText(o.label)} placeholder="Type an item name" />
+        </Field>
+        {picked && <PackChoices item={picked} packsLeft={packsLeft} onPick={(pack) => addPack(picked, pack)} />}
+        {notice && <Notice>{notice}</Notice>}
+
+        {lines.length === 0 ? (
+          <p className="py-6 text-center text-sm text-zinc-500">No items yet. Pick an item, then a pack size.</p>
+        ) : (
+          <ul className="divide-y divide-zinc-100">
+            {lines.map((line) => (
+              <CartLine key={line.key} line={line} left={packsLeft(line.itemId, line.packSize)} onChange={(patch) => changeLine(line.key, patch)} onRemove={() => setLines((ls) => ls.filter((l) => l.key !== line.key))} />
+            ))}
+          </ul>
+        )}
+
+        <SaleTime lateAt={lateAt} onChange={setLateAt} />
+      </div>
+
+      <div className="sticky bottom-16 space-y-3 rounded-b-2xl border-t border-zinc-200 bg-white p-4 md:bottom-0 md:p-5">
+        <div className="flex items-end justify-between gap-3">
+          <div>
+            <p className="text-sm text-zinc-500">Bill total</p>
+            <p className="text-2xl font-semibold tabular-nums">{formatRupees(total)}</p>
+          </div>
+          {discount > 0 && <Badge tone="amber">Discount {formatRupees(discount)}</Badge>}
+        </div>
+        <div role="group" aria-label="Payment mode" className="grid grid-cols-3 gap-2">
+          {MODES.map((m) => (
+            <button
+              key={m}
+              type="button"
+              aria-pressed={mode === m}
+              onClick={() => {
+                setMode(m)
+                setModeMissing(false)
+              }}
+              className={`h-12 rounded-lg text-sm font-semibold ring-1 ring-inset transition ${mode === m ? 'bg-zinc-900 text-white ring-zinc-900' : 'bg-white text-zinc-800 ring-zinc-200 hover:bg-zinc-50'}`}
+            >
+              {PAYMENT_MODE_LABELS[m]}
+            </button>
+          ))}
+        </div>
+        {modeMissing && (
+          <p role="alert" className="text-sm text-red-600">
+            Pick Cash, UPI or Card before saving.
+          </p>
+        )}
+        <Button size="lg" className="w-full" disabled={lines.length === 0 || saving} onClick={save}>
+          {saving ? 'Saving…' : 'Save sale'}
+        </Button>
+      </div>
+    </section>
+  )
+}
