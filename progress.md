@@ -34,15 +34,13 @@ Stage: POC for client feedback. Core flow per feature, polished UI, no extras.
 | M5 Alerts and complaints | `feature/m5-expiry-complaints` | Done | Merged to main. |
 | M6 Audit | none | Done in M1 to M5 | Transactional audit on every write, soft deletes, History tabs, Activity page. AUD-4 edit rights go into the M8 security review. |
 | M7 Owner reports | `feature/m7-reports` | Done | Merged to main. |
-| M8 Polish | `feature/m8-polish` | In review | Pilot demo data (21 days), phone layout fixes from a 390px check, security review, sign-in screen for deployed builds. Skipped: Hindi/English toggle, daily backups. |
+| M8 Polish | `feature/m8-polish` | Done | Pilot demo data (21 days), phone layout fixes from a 390px check, security review, sign-in screen for deployed builds. Skipped: Hindi/English toggle, daily backups. |
 
-## Not deployed yet
+## Deploy
 
-The deployed stack has pre-review M1 code. Waiting for deploy: M1 review fixes, M2 to M5 routes, narrower IAM, DynamoDB timeouts. The `purchases`, `batches`, `sales`, `wastage` and `complaints` tables were created with the CLI and must be imported into CDK before the next `cdk deploy`.
+`.\scripts\deploy.ps1` builds and verifies the Lambda zip, runs `cdk deploy`, builds the site, syncs it to S3 and invalidates CloudFront (`-SkipSite` for Lambda or infra only). Before the first deploy, the five tables made by hand (purchases, batches, sales, wastage, complaints) are emptied with `scripts.clean_test_data` and deleted, so CDK creates them; then reseed with `python -m scripts.seed_pilot --days 7`.
 
 ## Next session
 
-1. Owner reviews M8; merge.
-2. Deploy (import the CLI-created tables into CDK first), then test sign-in with `test-owner` and `test-staff`.
-3. Before a demo: top up today's sales so Home is not empty.
-4. Open: M2 defaults, can staff mark buys paid or delete buys, password policy (8 chars now), Kesar Peda item keep or delete.
+1. Merge `feature/m8-lambda-package`, then run the first deploy (see Deploy above) and sign in with `test-owner` and `test-staff`.
+2. Open: M2 defaults, can staff mark buys paid or delete buys, password policy (8 chars now), Kesar Peda item keep or delete.
