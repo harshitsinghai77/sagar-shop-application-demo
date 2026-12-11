@@ -29,7 +29,7 @@ def temporary_password() -> str:
 def main(username: str, group: str) -> None:
     if group not in ("owner", "staff"):
         raise SystemExit("group must be owner or staff")
-    cognito = boto3.Session(profile_name="personal-dev", region_name="us-east-1").client("cognito-idp")
+    cognito = boto3.client("cognito-idp", region_name="us-east-1")
     password = temporary_password()
     out = ROOT / ".cache" / "users" / f"{username}.txt"
     out.parent.mkdir(parents=True, exist_ok=True)

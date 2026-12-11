@@ -5,7 +5,6 @@ import sys
 from pathlib import Path
 
 import aws_cdk as cdk
-import boto3
 from aws_cdk import (
     aws_apigatewayv2 as apigw,
     aws_apigatewayv2_authorizers as authorizers,
@@ -30,14 +29,6 @@ from backend.app import ROUTES
 from backend.routes import PUBLIC_ROUTES
 
 TABLE_PREFIX = "gujarati-sweets"
-
-
-def resolve_account() -> str:
-    """Account from CDK_DEFAULT_ACCOUNT, else from the project's AWS profile (CDK needs it to import)."""
-    if account := os.environ.get("CDK_DEFAULT_ACCOUNT"):
-        return account
-    session = boto3.Session(profile_name=os.environ.get("AWS_PROFILE", "personal-dev"))
-    return session.client("sts").get_caller_identity()["Account"]
 
 
 class ShopStack(cdk.Stack):
@@ -255,6 +246,10 @@ class ShopStack(cdk.Stack):
             cdk.CfnOutput(self, name, value=value)
 
 
+account = os.environ.get("CDK_DEFAULT_ACCOUNT")
+if not account:
+    sys.exit("CDK_DEFAULT_ACCOUNT is not set. Run . .\\scripts\\dev-env.ps1 first.")
+
 app = cdk.App()
-ShopStack(app, "GujaratiSweets", env=cdk.Environment(account=resolve_account(), region="us-east-1"))
+ShopStack(app, "GujaratiSweets", env=cdk.Environment(account=account, region="us-east-1"))
 app.synth()

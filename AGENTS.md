@@ -14,7 +14,7 @@ Progress: `progress.md`.
 - Orchestration: the lead agent decides, writes specs, runs checks and server restarts, reads logs and keeps `progress.md` current. Writing code and other bulk work go to the sub-agents.
 
 - AWS region: `us-east-1` (N. Virginia), for lower cost. Moving regions later means recreating the Cognito user pool and migrating DynamoDB data.
-- AWS profile for local scripts: `personal-dev`. Create the client from a session: `boto3.Session(profile_name="personal-dev").client(...)`.
+- AWS profile: set on the owner's machine as the `AWS_PROFILE` environment variable. The name is never written in code or docs. The account is read at run time (`CDK_DEFAULT_ACCOUNT`, set by `scripts/dev-env.ps1`). Lambda code uses default clients and the IAM role, never a profile.
 - Environment: one environment, treated as production.
 - Backend: one Python 3.15 Lambda on arm64, no VPC, standard library plus the bundled boto3 only. No FastAPI, no Powertools.
 - Auth: Cognito user pool (Essentials, admin-created users only) with an HTTP API JWT authorizer. Groups `owner` and `staff`.
@@ -32,7 +32,7 @@ Install nothing globally or into the system Python. Before any command, dot-sour
 . .\scripts\dev-env.ps1
 ```
 
-It activates `env`, sets `AWS_PROFILE=personal-dev` and `AWS_REGION=us-east-1`, puts the local `cdk` and `vite` on PATH, and points npm cache, pip cache and temp files at `.cache/` in the repo. Use `npx` for one-off Node CLIs.
+It activates `env`, sets `AWS_REGION=us-east-1`, reads the account into `CDK_DEFAULT_ACCOUNT` (once per shell, via STS), puts the local `cdk` and `vite` on PATH, and points npm cache, pip cache and temp files at `.cache/` in the repo. `AWS_PROFILE` is not set here; it comes from the owner's machine. Use `npx` for one-off Node CLIs.
 
 ## Repository layout
 

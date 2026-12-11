@@ -21,7 +21,7 @@ from urllib.parse import parse_qsl
 
 import boto3
 
-boto3.setup_default_session(profile_name=os.environ.get("AWS_PROFILE", "personal-dev"), region_name="us-east-1")
+boto3.setup_default_session(region_name="us-east-1")
 for _env, _name in {
     "ITEMS_TABLE": "items",
     "VENDORS_TABLE": "vendors",
