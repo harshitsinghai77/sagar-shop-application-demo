@@ -1,13 +1,16 @@
-"""Pilot demo data: 21 days of one Gujarati sweets shop, sent through the real Lambda handler.
+"""Pilot demo data: days of one Gujarati sweets shop, sent through the real Lambda handler.
 
     python -m scripts.clean_test_data --apply   # first
-    python -m scripts.seed_pilot                # once, after the reset
+    python -m scripts.seed_pilot --days 7       # once, after the reset (default 7, max 21)
+
+The event days are planned on a 21-day timeline and scaled onto the days you ask for.
 
 The backend clock is patched per event (db.now_iso and validate.datetime), so buys, sales,
 wastage and complaints get backdated times, and the real time-window, expiry and audit code runs.
 Choices come from a fixed random seed. Record ids are random uuids.
 """
 
+import argparse
 import json
 import logging
 import random
@@ -22,7 +25,8 @@ from backend import complaints, db, purchases, sales, validate, wastage
 from backend.app import lambda_handler
 
 SEED = 20261210
-DAYS = 21  # the last one is today (IST)
+PLAN_DAYS = 21  # the event days below are planned for this many days
+DEFAULT_DAYS = 7  # the last one is today (IST)
 STOCK_COUNT_ON = 9
 PAID_LATER_ON = 17
 TOTAL_POP = 92  # sum of the ITEM_PLAN popularity weights
@@ -115,10 +119,20 @@ class Pilot:
     items: dict[str, dict[str, Any]]
     vendor_ids: dict[str, str]
     cost_ratio: dict[str, float]
+    days: int
     day: date = date.min
     stats: Counter = field(default_factory=Counter)
     to_mark_paid: dict[str, int] = field(default_factory=dict)  # purchase id -> version
     complaint_ids: dict[int, tuple[str, int]] = field(default_factory=dict)  # complaint index -> (id, version)
+
+    def slot(self, planned: int) -> int:
+        """The day of this run that a day of the 21-day plan falls on."""
+        return planned * (self.days - 1) // (PLAN_DAYS - 1)
+
+    def resolve_slot(self, planned_complaint: int) -> int:
+        """A complaint is resolved on a later day than it was logged."""
+        resolve_on = COMPLAINTS[planned_complaint]["resolve_on"]
+        return min(self.days - 1, max(self.slot(resolve_on), self.slot(planned_complaint) + 1))
 
     # ---- stock helpers -------------------------------------------------------------------------
     def open_batches(self, item_id: str | None = None) -> list[dict[str, Any]]:
@@ -133,12 +147,14 @@ class Pilot:
             item = self.items[name]
             sizes = {p["size"]: p["price_paise"] for p in item["pack_sizes"]}
             quantities: dict[str, int] = {}
-            if "every" in plan and idx % plan["every"] == plan["phase"] and idx <= plan.get("last", DAYS - 1):
+            if "every" in plan and idx % plan["every"] == plan["phase"] and idx <= self.slot(plan.get("last", PLAN_DAYS - 1)):
                 daily = DAILY_PACKS * plan["pop"] / TOTAL_POP
                 for size in sizes:
                     share = PACK_WEIGHTS[size] / sum(PACK_WEIGHTS[s] for s in sizes)
                     quantities[size] = max(1, round(daily * plan["every"] * 1.1 * share))
-            quantities |= plan.get("bulk", {}).get(idx, {})
+            for planned, lots in plan.get("bulk", {}).items():
+                if self.slot(planned) == idx:
+                    quantities |= lots
             for size, quantity in quantities.items():
                 line: dict[str, Any] = {
                     "item_id": item["id"],
@@ -146,14 +162,14 @@ class Pilot:
                     "quantity": quantity,
                     "cost_paise": round(sizes[size] * self.cost_ratio[name] / 100) * 100,
                 }
-                if idx == DAYS - 1 and name == "Khaman Dhokla":  # near-expiry lot from Jalaram, marked for discount later
+                if idx == self.days - 1 and name == "Khaman Dhokla":  # near-expiry lot from Jalaram, marked for discount later
                     line["expiry_date"] = (day + timedelta(days=1)).isoformat()
                 by_vendor[plan["vendor"]].append(line)
         return by_vendor
 
     def deliver(self, idx: int, day: date) -> None:
         for n, (vendor, lines) in enumerate(sorted(self._buy_lines(idx, day).items())):
-            credit = CREDIT.get((vendor, idx))
+            credit = next((kind for (v, planned), kind in CREDIT.items() if v == vendor and self.slot(planned) == idx), None)
             payment = {"payment_type": "on_delivery", "payment_status": "paid"}
             if credit:
                 payment = {"payment_type": "credit", "payment_status": "unpaid"}
@@ -300,16 +316,16 @@ class Pilot:
             for m in sorted(self.rng.uniform(0, 590) for _ in range(bills))
         ]
         timeline.append((_dt(day, 15, 20), self.maybe_waste))
-        if idx == STOCK_COUNT_ON:
+        if idx == self.slot(STOCK_COUNT_ON):
             timeline.append((_dt(day, 12, 30), self.stock_count))
-        if idx in COMPLAINTS:
-            timeline.append((_dt(day, 16), partial(self.complain, idx)))
-        for complaint_idx, spec in COMPLAINTS.items():
-            if spec["resolve_on"] == idx:
-                timeline.append((_dt(day, 11), partial(self.resolve, complaint_idx)))
-        if idx == PAID_LATER_ON:
+        for planned, spec in COMPLAINTS.items():
+            if self.slot(planned) == idx:
+                timeline.append((_dt(day, 16), partial(self.complain, planned)))
+            if spec["resolve_on"] is not None and self.resolve_slot(planned) == idx:
+                timeline.append((_dt(day, 11), partial(self.resolve, planned)))
+        if idx == self.slot(PAID_LATER_ON):
             timeline.append((_dt(day, 11, 30), self.mark_paid_later))
-        if idx == DAYS - 1:
+        if idx == self.days - 1:
             timeline.append((_dt(day, 20, 10), partial(self.close_out, "Jalebi")))
             timeline.append((_dt(day, 20, 40), self.mark_discount))
         for at, action in sorted(timeline, key=lambda pair: pair[0]):
@@ -321,7 +337,7 @@ def _rupees(paise: int) -> str:
     return f"Rs {paise / 100:,.0f}"
 
 
-def summary(start: date, end: date) -> None:
+def summary(start: date, end: date, days: int) -> None:
     """Numbers read back through the API, as the owner."""
     week_start = end - timedelta(days=6)
     week = ok("GET /api/reports", "owner", query={"from": week_start.isoformat(), "to": end.isoformat()})["summary"]
@@ -340,7 +356,7 @@ def summary(start: date, end: date) -> None:
     print(f"Last 7 days ({week_start} to {end}): sales {_rupees(week['sales_paise'])} from {week['sale_count']} bills, "
           f"cost {_rupees(week['cogs_paise'])}, wastage {_rupees(week['wastage_paise'])}, "
           f"net profit {_rupees(week['net_profit_paise'])}, discounts {_rupees(week['discount_paise'])}")
-    print(f"Full 21 days: sales {_rupees(full['sales_paise'])}, net profit {_rupees(full['net_profit_paise'])}")
+    print(f"Full {days} days: sales {_rupees(full['sales_paise'])}, net profit {_rupees(full['net_profit_paise'])}")
     print(f"Expiry alerts: {expiry['counts']}")
     print(f"Stock low (includes out): {len(stock['low'])}; out of stock: {out or 'none'}")
     print(f"Complaints: {complaint_counts}")
@@ -348,6 +364,12 @@ def summary(start: date, end: date) -> None:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Seed a pilot shop's history through the real handlers.")
+    parser.add_argument("--days", type=int, default=DEFAULT_DAYS,
+                        help=f"days of history, ending today (7 to {PLAN_DAYS}, default {DEFAULT_DAYS})")
+    args = parser.parse_args()
+    if not 7 <= args.days <= PLAN_DAYS:
+        parser.error(f"--days must be from 7 to {PLAN_DAYS}")
     logging.getLogger().setLevel(logging.WARNING)
     real_now = datetime.now(db.IST)
     if real_now.time() < time(21, 30):
@@ -367,13 +389,14 @@ def main() -> None:
         items=items,
         vendor_ids={name: v["id"] for name, v in vendors.items()},
         cost_ratio={name: round(rng.uniform(0.62, 0.70), 2) for name in ITEM_PLAN},
+        days=args.days,
     )
     today = real_now.date()
-    start = today - timedelta(days=DAYS - 1)
+    start = today - timedelta(days=args.days - 1)
     db.now_iso = _sim_now_iso
     validate.datetime = _SimDatetime
     try:
-        for idx in range(DAYS):
+        for idx in range(args.days):
             day = start + timedelta(days=idx)
             before = Counter(pilot.stats)
             pilot.run_day(idx, day)
@@ -383,7 +406,7 @@ def main() -> None:
         db.now_iso = REAL_NOW_ISO
         validate.datetime = REAL_DATETIME
     print(f"Totals: {dict(pilot.stats)}")
-    summary(start, today)
+    summary(start, today, args.days)
 
 
 if __name__ == "__main__":
