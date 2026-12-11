@@ -91,8 +91,10 @@ class ShopStack(cdk.Stack):
         log_group = logs.LogGroup(
             self, "ApiLogs", retention=logs.RetentionDays.ONE_MONTH, removal_policy=cdk.RemovalPolicy.DESTROY
         )
+        
         if not LAMBDA_ZIP.is_file():
             raise FileNotFoundError(f"{LAMBDA_ZIP} is missing. Run: python -m scripts.build_lambda")
+        
         function = lambda_.Function(
             self,
             "ApiFunction",
@@ -114,6 +116,7 @@ class ShopStack(cdk.Stack):
                 "AUDIT_TABLE": audit_table.table_name,
             },
         )
+        
         # No DeleteItem and no BatchWriteItem: a batch write would skip the audit transaction (AUD-1, AUD-2).
         function.add_to_role_policy(
             iam.PolicyStatement(
@@ -128,9 +131,11 @@ class ShopStack(cdk.Stack):
                 ],
             )
         )
+        
         function.add_to_role_policy(
             iam.PolicyStatement(actions=["dynamodb:ConditionCheckItem"], resources=[items_table.table_arn])
         )
+        
         # Batches are updated for stock, never deleted: they are soft-deleted with their buy.
         function.add_to_role_policy(
             iam.PolicyStatement(
@@ -138,6 +143,7 @@ class ShopStack(cdk.Stack):
                 resources=[batches_table.table_arn],
             )
         )
+        
         # Audit is append-only for the API: no UpdateItem or DeleteItem (AUD-2).
         function.add_to_role_policy(
             iam.PolicyStatement(actions=["dynamodb:PutItem", "dynamodb:Query"], resources=[audit_table.table_arn])
@@ -152,12 +158,15 @@ class ShopStack(cdk.Stack):
             auto_deploy=True,
             throttle=apigw.ThrottleSettings(rate_limit=20, burst_limit=40),
         )
+        
         jwt = authorizers.HttpJwtAuthorizer(
             "CognitoJwt",
             f"https://cognito-idp.{self.region}.amazonaws.com/{user_pool.user_pool_id}",
             jwt_audience=[client.user_pool_client_id],
         )
+        
         integration = integrations.HttpLambdaIntegration("ApiIntegration", function)
+
         for route_key in ROUTES:
             method, path = route_key.split(" ", 1)
             http_api.add_routes(
@@ -176,6 +185,7 @@ class ShopStack(cdk.Stack):
             removal_policy=cdk.RemovalPolicy.RETAIN,
         )
         api_domain = f"{http_api.api_id}.execute-api.{self.region}.amazonaws.com"
+        
         # Extensionless paths get index.html. /api/* is not rewritten, so API errors reach the browser as sent.
         spa_fallback = cloudfront.Function(
             self,
@@ -189,6 +199,7 @@ class ShopStack(cdk.Stack):
                 "}\n"
             ),
         )
+
         distribution = cloudfront.Distribution(
             self,
             "Site",
@@ -203,6 +214,7 @@ class ShopStack(cdk.Stack):
                     )
                 ],
             ),
+
             additional_behaviors={
                 "/api/*": cloudfront.BehaviorOptions(
                     origin=origins.HttpOrigin(api_domain),
