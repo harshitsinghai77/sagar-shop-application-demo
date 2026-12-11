@@ -1,5 +1,6 @@
 """CDK app: one stack, one environment (treated as production), us-east-1."""
 
+import os
 import sys
 from pathlib import Path
 
@@ -20,10 +21,12 @@ from aws_cdk import (
 from constructs import Construct
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+LAMBDA_ZIP = REPO_ROOT / "infra" / "build" / "api.zip"
+# Routes come from backend; cdk runs this file directly, so the repo root must be on sys.path.
 sys.path.insert(0, str(REPO_ROOT))
 
-from backend.app import ROUTES  # noqa: E402
-from backend.routes import PUBLIC_ROUTES  # noqa: E402
+from backend.app import ROUTES
+from backend.routes import PUBLIC_ROUTES
 
 TABLE_PREFIX = "gujarati-sweets"
 
@@ -46,15 +49,11 @@ class ShopStack(cdk.Stack):
         items_table = entity_table("ItemsTable", "items")
         vendors_table = entity_table("VendorsTable", "vendors")
         purchases_table = entity_table("PurchasesTable", "purchases")
-        # Batches: one row per purchase line, keyed by id like every entity table. Finding one
-        # item and pack size's stock is a scan with a filter (see backend/purchases.py).
         batches_table = entity_table("BatchesTable", "batches")
-        # Sales: one row per bill. A void is a Put with deleted=true, so the Lambda never deletes sales.
         sales_table = entity_table("SalesTable", "sales")
-        # Wastage: one row per loss or stock count, per batch. A void is a Put with deleted=true.
         wastage_table = entity_table("WastageTable", "wastage")
-        # Complaints: one row per customer complaint. Resolved, never deleted; edits are Puts with a version guard.
         complaints_table = entity_table("ComplaintsTable", "complaints")
+
         audit_table = dynamodb.TableV2(
             self,
             "AuditTable",
@@ -79,8 +78,10 @@ class ShopStack(cdk.Stack):
             deletion_protection=True,
             removal_policy=cdk.RemovalPolicy.RETAIN,
         )
+
         for group in ("owner", "staff"):
             cognito.CfnUserPoolGroup(self, f"Group-{group}", user_pool_id=user_pool.user_pool_id, group_name=group)
+
         client = user_pool.add_client(
             "WebClient",
             auth_flows=cognito.AuthFlow(user_password=True),
@@ -94,15 +95,17 @@ class ShopStack(cdk.Stack):
         log_group = logs.LogGroup(
             self, "ApiLogs", retention=logs.RetentionDays.ONE_MONTH, removal_policy=cdk.RemovalPolicy.DESTROY
         )
+
+        if not LAMBDA_ZIP.is_file():
+            raise FileNotFoundError(f"{LAMBDA_ZIP} is missing. Run: python -m scripts.build_lambda")
+
         function = lambda_.Function(
             self,
             "ApiFunction",
             runtime=lambda_.Runtime.PYTHON_3_15,
             architecture=lambda_.Architecture.ARM_64,
             handler="backend.app.lambda_handler",
-            code=lambda_.Code.from_asset(
-                str(REPO_ROOT), exclude=["*", ".*", "!backend", "!backend/*.py", "**/__pycache__"]
-            ),
+            code=lambda_.Code.from_asset(str(LAMBDA_ZIP)),
             memory_size=128,
             timeout=cdk.Duration.seconds(10),
             log_group=log_group,
@@ -117,8 +120,8 @@ class ShopStack(cdk.Stack):
                 "AUDIT_TABLE": audit_table.table_name,
             },
         )
-        # Items, vendors, buys, sales and wastage: no DeleteItem, and no BatchWriteItem, which would skip the audit
-        # transaction (AUD-1, AUD-2). Nothing is hard-deleted.
+
+        # No DeleteItem and no BatchWriteItem: a batch write would skip the audit transaction (AUD-1, AUD-2).
         function.add_to_role_policy(
             iam.PolicyStatement(
                 actions=["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Scan"],
@@ -132,23 +135,26 @@ class ShopStack(cdk.Stack):
                 ],
             )
         )
-        # Only items use a ConditionCheck (a merge checks the target item inside the transaction).
+
         function.add_to_role_policy(
             iam.PolicyStatement(actions=["dynamodb:ConditionCheckItem"], resources=[items_table.table_arn])
         )
-        # Batches change stock (UpdateItem) and are soft-deleted with their buy, never removed.
+
+        # Batches are updated for stock, never deleted: they are soft-deleted with their buy.
         function.add_to_role_policy(
             iam.PolicyStatement(
                 actions=["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:Scan"],
                 resources=[batches_table.table_arn],
             )
         )
-        # Audit is append-only for the API: no UpdateItem or DeleteItem (AUD-2). Reads use Query only.
+
+        # Audit is append-only for the API: no UpdateItem or DeleteItem (AUD-2).
         function.add_to_role_policy(
             iam.PolicyStatement(actions=["dynamodb:PutItem", "dynamodb:Query"], resources=[audit_table.table_arn])
         )
 
         http_api = apigw.HttpApi(self, "HttpApi", create_default_stage=False)
+
         apigw.HttpStage(
             self,
             "DefaultStage",
@@ -157,12 +163,15 @@ class ShopStack(cdk.Stack):
             auto_deploy=True,
             throttle=apigw.ThrottleSettings(rate_limit=20, burst_limit=40),
         )
+
         jwt = authorizers.HttpJwtAuthorizer(
             "CognitoJwt",
             f"https://cognito-idp.{self.region}.amazonaws.com/{user_pool.user_pool_id}",
             jwt_audience=[client.user_pool_client_id],
         )
+
         integration = integrations.HttpLambdaIntegration("ApiIntegration", function)
+
         for route_key in ROUTES:
             method, path = route_key.split(" ", 1)
             http_api.add_routes(
@@ -180,9 +189,10 @@ class ShopStack(cdk.Stack):
             enforce_ssl=True,
             removal_policy=cdk.RemovalPolicy.RETAIN,
         )
+
         api_domain = f"{http_api.api_id}.execute-api.{self.region}.amazonaws.com"
-        # SPA fallback: extensionless paths (client-side routes) get index.html. /api/* does not
-        # use this, so API errors reach the browser unchanged.
+
+        # Extensionless paths get index.html. /api/* is not rewritten, so API errors reach the browser as sent.
         spa_fallback = cloudfront.Function(
             self,
             "SpaFallback",
@@ -195,6 +205,7 @@ class ShopStack(cdk.Stack):
                 "}\n"
             ),
         )
+
         distribution = cloudfront.Distribution(
             self,
             "Site",
@@ -209,6 +220,7 @@ class ShopStack(cdk.Stack):
                     )
                 ],
             ),
+
             additional_behaviors={
                 "/api/*": cloudfront.BehaviorOptions(
                     origin=origins.HttpOrigin(api_domain),
@@ -239,6 +251,10 @@ class ShopStack(cdk.Stack):
             cdk.CfnOutput(self, name, value=value)
 
 
+account = os.environ.get("CDK_DEFAULT_ACCOUNT")
+if not account:
+    sys.exit("CDK_DEFAULT_ACCOUNT is not set. Run . .\\scripts\\dev-env.ps1 first.")
+
 app = cdk.App()
-ShopStack(app, "GujaratiSweets", env=cdk.Environment(region="us-east-1"))
+ShopStack(app, "GujaratiSweets", env=cdk.Environment(account=account, region="us-east-1"))
 app.synth()

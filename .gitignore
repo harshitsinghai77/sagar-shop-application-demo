@@ -36,3 +36,4 @@ Thumbs.db
 
 # CDK deploy outputs (regenerated on each deploy)
 infra/outputs.json
+infra/build/
