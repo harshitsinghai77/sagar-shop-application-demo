@@ -120,10 +120,16 @@ class Pilot:
     vendor_ids: dict[str, str]
     cost_ratio: dict[str, float]
     days: int
+    cutoff: datetime  # real now minus 2 minutes: the latest simulated time today's events may use
     day: date = date.min
+    last_day: bool = False  # True while run_day works on today
     stats: Counter = field(default_factory=Counter)
     to_mark_paid: dict[str, int] = field(default_factory=dict)  # purchase id -> version
     complaint_ids: dict[int, tuple[str, int]] = field(default_factory=dict)  # complaint index -> (id, version)
+
+    def goto(self, when: datetime) -> None:
+        """Move the simulated clock. Today never goes past the cutoff, so the backend never sees a future time."""
+        set_clock(min(when, self.cutoff) if self.last_day else when)
 
     def slot(self, planned: int) -> int:
         """The day of this run that a day of the 21-day plan falls on."""
@@ -174,7 +180,7 @@ class Pilot:
             if credit:
                 payment = {"payment_type": "credit", "payment_status": "unpaid"}
             bill = f"{BILL_CODES[vendor]}-{2100 + idx * 7 + n}"
-            set_clock(_dt(day, 8, 30 + 12 * n))
+            self.goto(_dt(day, 8, 30 + 12 * n))
             actor = "owner" if credit else "ramesh"
             body = {"vendor_id": self.vendor_ids[vendor], "bill_number": bill, "lines": lines, **payment}
             data = ok("POST /api/purchases", actor, body=body)
@@ -240,7 +246,7 @@ class Pilot:
 
     # ---- wastage, counts, expiry ---------------------------------------------------------------
     def write_off_expired(self) -> None:
-        set_clock(_dt(self.day, 9, 40))
+        self.goto(_dt(self.day, 9, 40))
         shrikhand = self.items["Shrikhand"]["id"]
         for batch in self.open_batches():
             # Shrikhand's expired packs stay on the shelf so Alerts shows expired stock.
@@ -308,6 +314,7 @@ class Pilot:
     # ---- one day -------------------------------------------------------------------------------
     def run_day(self, idx: int, day: date) -> None:
         self.day = day
+        self.last_day = idx == self.days - 1
         self.deliver(idx, day)
         self.write_off_expired()
         bills = self.rng.randint(30, 40) if day.weekday() >= 5 else self.rng.randint(15, 28)
@@ -325,9 +332,12 @@ class Pilot:
                 timeline.append((_dt(day, 11), partial(self.resolve, planned)))
         if idx == self.slot(PAID_LATER_ON):
             timeline.append((_dt(day, 11, 30), self.mark_paid_later))
-        if idx == self.days - 1:
-            timeline.append((_dt(day, 20, 10), partial(self.close_out, "Jalebi")))
-            timeline.append((_dt(day, 20, 40), self.mark_discount))
+        if self.last_day:
+            timeline = [pair for pair in timeline if pair[0] <= self.cutoff]
+            # A planned end-of-day time that has passed stays. A future one moves to the cutoff. Both follow the last kept entry.
+            floor = max((at + timedelta(seconds=1) for at, _ in timeline), default=self.cutoff)
+            for planned, action in ((_dt(day, 20, 10), partial(self.close_out, "Jalebi")), (_dt(day, 20, 40), self.mark_discount)):
+                timeline.append((max(min(planned, self.cutoff), floor), action))
         for at, action in sorted(timeline, key=lambda pair: pair[0]):
             set_clock(at)
             action()
@@ -372,8 +382,6 @@ def main() -> None:
         parser.error(f"--days must be from 7 to {PLAN_DAYS}")
     logging.getLogger().setLevel(logging.WARNING)
     real_now = datetime.now(db.IST)
-    if real_now.time() < time(21, 30):
-        raise SystemExit("Run after 21:30 IST so every simulated sale of today is in the past.")
     for kind in (purchases.ENTITY, sales.ENTITY, wastage.ENTITY, complaints.ENTITY):
         if db.scan_all(kind, fields=("id",)):
             raise SystemExit("Transactions already exist. Run python -m scripts.clean_test_data --apply first.")
@@ -390,6 +398,7 @@ def main() -> None:
         vendor_ids={name: v["id"] for name, v in vendors.items()},
         cost_ratio={name: round(rng.uniform(0.62, 0.70), 2) for name in ITEM_PLAN},
         days=args.days,
+        cutoff=real_now - timedelta(minutes=2),
     )
     today = real_now.date()
     start = today - timedelta(days=args.days - 1)
