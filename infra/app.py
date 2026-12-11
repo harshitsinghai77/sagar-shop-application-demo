@@ -53,6 +53,7 @@ class ShopStack(cdk.Stack):
         sales_table = entity_table("SalesTable", "sales")
         wastage_table = entity_table("WastageTable", "wastage")
         complaints_table = entity_table("ComplaintsTable", "complaints")
+
         audit_table = dynamodb.TableV2(
             self,
             "AuditTable",
@@ -77,8 +78,10 @@ class ShopStack(cdk.Stack):
             deletion_protection=True,
             removal_policy=cdk.RemovalPolicy.RETAIN,
         )
+
         for group in ("owner", "staff"):
             cognito.CfnUserPoolGroup(self, f"Group-{group}", user_pool_id=user_pool.user_pool_id, group_name=group)
+
         client = user_pool.add_client(
             "WebClient",
             auth_flows=cognito.AuthFlow(user_password=True),
@@ -92,10 +95,10 @@ class ShopStack(cdk.Stack):
         log_group = logs.LogGroup(
             self, "ApiLogs", retention=logs.RetentionDays.ONE_MONTH, removal_policy=cdk.RemovalPolicy.DESTROY
         )
-        
+
         if not LAMBDA_ZIP.is_file():
             raise FileNotFoundError(f"{LAMBDA_ZIP} is missing. Run: python -m scripts.build_lambda")
-        
+
         function = lambda_.Function(
             self,
             "ApiFunction",
@@ -117,7 +120,7 @@ class ShopStack(cdk.Stack):
                 "AUDIT_TABLE": audit_table.table_name,
             },
         )
-        
+
         # No DeleteItem and no BatchWriteItem: a batch write would skip the audit transaction (AUD-1, AUD-2).
         function.add_to_role_policy(
             iam.PolicyStatement(
@@ -132,11 +135,11 @@ class ShopStack(cdk.Stack):
                 ],
             )
         )
-        
+
         function.add_to_role_policy(
             iam.PolicyStatement(actions=["dynamodb:ConditionCheckItem"], resources=[items_table.table_arn])
         )
-        
+
         # Batches are updated for stock, never deleted: they are soft-deleted with their buy.
         function.add_to_role_policy(
             iam.PolicyStatement(
@@ -144,13 +147,14 @@ class ShopStack(cdk.Stack):
                 resources=[batches_table.table_arn],
             )
         )
-        
+
         # Audit is append-only for the API: no UpdateItem or DeleteItem (AUD-2).
         function.add_to_role_policy(
             iam.PolicyStatement(actions=["dynamodb:PutItem", "dynamodb:Query"], resources=[audit_table.table_arn])
         )
 
         http_api = apigw.HttpApi(self, "HttpApi", create_default_stage=False)
+
         apigw.HttpStage(
             self,
             "DefaultStage",
@@ -159,13 +163,13 @@ class ShopStack(cdk.Stack):
             auto_deploy=True,
             throttle=apigw.ThrottleSettings(rate_limit=20, burst_limit=40),
         )
-        
+
         jwt = authorizers.HttpJwtAuthorizer(
             "CognitoJwt",
             f"https://cognito-idp.{self.region}.amazonaws.com/{user_pool.user_pool_id}",
             jwt_audience=[client.user_pool_client_id],
         )
-        
+
         integration = integrations.HttpLambdaIntegration("ApiIntegration", function)
 
         for route_key in ROUTES:
@@ -185,8 +189,9 @@ class ShopStack(cdk.Stack):
             enforce_ssl=True,
             removal_policy=cdk.RemovalPolicy.RETAIN,
         )
+
         api_domain = f"{http_api.api_id}.execute-api.{self.region}.amazonaws.com"
-        
+
         # Extensionless paths get index.html. /api/* is not rewritten, so API errors reach the browser as sent.
         spa_fallback = cloudfront.Function(
             self,
