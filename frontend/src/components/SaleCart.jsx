@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { api, ApiError } from '../api.js'
 import { billName, billTotal, closeBill, lineTotal, setSaving, updateBill, useBills } from '../lib/bills.js'
-import { formatQty, formatRupees, gramsForPaise, istToUtcIso, kgText, packLabel, paiseForGrams, parseKg, PAYMENT_MODE_LABELS, todayIST, toPaise, toRupeesText, utcIsoToIst } from '../lib/format.js'
+import { formatQty, formatRupees, gramsForPaise, istToUtcIso, kgText, loosePrice, loosePriceText, packLabel, paiseForGrams, parseKg, PAYMENT_MODE_LABELS, perWeightText, todayIST, toPaise, toRupeesText, utcIsoToIst } from '../lib/format.js'
 import Combobox, { normalize } from './Combobox.jsx'
 import { XIcon } from './icons.jsx'
 import { Badge, Button, Field, Input, Notice } from './ui.jsx'
@@ -14,6 +14,8 @@ const MODES = Object.keys(PAYMENT_MODE_LABELS)
 const DAY_MS = 24 * 60 * 60 * 1000
 const KG_CHIPS = [100, 250, 500, 1000] // grams
 const AMOUNT_CHIPS = [50, 100, 200, 500] // rupees
+/** The item's reference weight leads the chips when it is not a standard one (e.g. 750 g). */
+const weightChips = (reference) => (KG_CHIPS.includes(reference) ? KG_CHIPS : [reference, ...KG_CHIPS])
 const packWord = (n) => (n === 1 ? 'pack' : 'packs')
 
 let lineCounter = 0
@@ -30,7 +32,7 @@ function soldAtError(iso) {
 const looseLineOk = (line) => line.quantity >= 1 && line.quantity <= MAX_LOOSE_GRAMS
 
 /** What the line would sell at standard price, in paise. */
-const standardTotal = (line) => (line.packSize === 'loose' ? paiseForGrams(line.quantity, line.standard) : line.quantity * line.standard)
+const standardTotal = (line) => (line.packSize === 'loose' ? paiseForGrams(line.quantity, line.standard, line.priceGrams) : line.quantity * line.standard)
 
 /** Discount on one line in paise. Only a charged price below standard counts. Integer math only. */
 const discountOf = (line) => (line.charged < line.standard ? Math.max(0, standardTotal(line) - lineTotal(line)) : 0)
@@ -137,7 +139,7 @@ function LooseLine({ line, left, onChange, onRemove }) {
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="font-medium">{line.itemName}</p>
-          <p className="text-sm text-zinc-500">By weight · {formatRupees(line.charged)} per kg</p>
+          <p className="text-sm text-zinc-500">By weight · {formatRupees(line.charged)} per {perWeightText(line.priceGrams)}</p>
         </div>
         <button type="button" onClick={onRemove} aria-label={`Remove ${line.itemName}`} className="-mt-1 -mr-2 rounded-lg p-2 text-zinc-500 hover:bg-zinc-100">
           <XIcon className="size-4" />
@@ -161,22 +163,22 @@ function LooseLine({ line, left, onChange, onRemove }) {
             value={amountText}
             onChange={(e) => {
               const paise = toPaise(e.target.value) ?? 0
-              onChange({ by: 'amount', text: e.target.value, amount: paise, quantity: gramsForPaise(paise, line.charged) })
+              onChange({ by: 'amount', text: e.target.value, amount: paise, quantity: gramsForPaise(paise, line.charged, line.priceGrams) })
             }}
           />
         </Field>
       </div>
       <div className="mt-2 flex flex-wrap gap-2" aria-label="Quick weights and amounts">
-        {KG_CHIPS.map((g) => (
-          <Chip key={g} label={g < 1000 ? `${g} g` : '1 kg'} onClick={() => onChange({ by: 'weight', text: kgText(g), quantity: g })} />
+        {weightChips(line.priceGrams).map((g) => (
+          <Chip key={g} label={formatQty(g, 'loose')} onClick={() => onChange({ by: 'weight', text: kgText(g), quantity: g })} />
         ))}
         {AMOUNT_CHIPS.map((rupees) => (
-          <Chip key={rupees} label={`₹${rupees}`} onClick={() => onChange({ by: 'amount', text: String(rupees), amount: rupees * 100, quantity: gramsForPaise(rupees * 100, line.charged) })} />
+          <Chip key={rupees} label={`₹${rupees}`} onClick={() => onChange({ by: 'amount', text: String(rupees), amount: rupees * 100, quantity: gramsForPaise(rupees * 100, line.charged, line.priceGrams) })} />
         ))}
       </div>
       <div className="mt-3 flex items-center justify-between gap-3">
         <p className="text-base font-semibold tabular-nums">{line.quantity ? `${formatQty(line.quantity, 'loose')} · ${formatRupees(lineTotal(line))}` : 'No weight yet'}</p>
-        <PriceEdit value={line.charged} standard={line.standard} unit="per kg" onChange={(charged) => onChange({ charged })} />
+        <PriceEdit value={line.charged} standard={line.standard} unit={`per ${perWeightText(line.priceGrams)}`} onChange={(charged) => onChange({ charged })} />
       </div>
       {line.error && (
         <p role="alert" className="mt-2 text-sm text-red-600">
@@ -206,7 +208,7 @@ function PackChoices({ item, packsLeft, isMarked, onPick, onAddLoose }) {
             onClick={onAddLoose}
             className="flex min-w-28 flex-col items-start rounded-lg bg-white px-3 py-2 text-left ring-1 ring-inset ring-zinc-200 transition hover:ring-zinc-400 disabled:opacity-50"
           >
-            <span className="text-sm font-semibold">By weight · {formatRupees(item.price_per_kg_paise)} per kg</span>
+            <span className="text-sm font-semibold">By weight · {loosePriceText(item)}</span>
             <span className="text-xs text-zinc-500">{left === 0 ? 'Out of stock' : `${formatQty(left, 'loose')} left`}</span>
           </button>
         </div>
@@ -308,13 +310,13 @@ export default function SaleCart({ bill, items, packsLeft, isMarked, onSaved, re
     setConfirmDiscard(true)
   }
 
-  // A loose line bought by amount keeps its grams in step with the amount and the per-kg price.
+  // A loose line bought by amount keeps its grams in step with the amount and the price for its weight.
   function changeLine(key, patch) {
     setLines((ls) =>
       ls.map((l) => {
         if (l.key !== key) return l
         const next = { ...l, ...patch, error: '' }
-        if (next.packSize === 'loose' && next.by === 'amount') next.quantity = gramsForPaise(next.amount, next.charged)
+        if (next.packSize === 'loose' && next.by === 'amount') next.quantity = gramsForPaise(next.amount, next.charged, next.priceGrams)
         return next
       }),
     )
@@ -338,8 +340,8 @@ export default function SaleCart({ bill, items, packsLeft, isMarked, onSaved, re
   function addLoose(item) {
     if (lines.some((l) => l.itemId === item.id && l.packSize === 'loose')) return setNotice(`${item.name} is already in this bill. Change its weight below.`)
     if (lines.length >= MAX_LINES) return setNotice(`A sale can have up to ${MAX_LINES} items.`)
-    const price = item.price_per_kg_paise
-    const line = { key: ++lineCounter, itemId: item.id, itemName: item.name, packSize: 'loose', by: 'weight', text: '', quantity: 0, amount: 0, standard: price, charged: price, error: '' }
+    const { paise, grams } = loosePrice(item)
+    const line = { key: ++lineCounter, itemId: item.id, itemName: item.name, packSize: 'loose', by: 'weight', text: '', quantity: 0, amount: 0, standard: paise, charged: paise, priceGrams: grams, error: '' }
     setLines((ls) => [...ls, line])
     setNotice('')
     setText('')

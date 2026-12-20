@@ -84,14 +84,29 @@ const divide = (n, d) => {
   return { q: (n - r) / d, r }
 }
 
-/** Paise for grams at a price per kg, rounded half up (the same rule as the server). */
-export function paiseForGrams(grams, pricePerKg) {
-  const { q, r } = divide(grams * pricePerKg, 1000)
+/** Paise for grams at `price` paise per `perGrams` grams (1000 = per kg), rounded half up (the same rule as the server). */
+export function paiseForGrams(grams, price, perGrams = 1000) {
+  const { q, r } = divide(grams * price, perGrams)
   return q + (r >= 500 ? 1 : 0)
 }
 
-/** Whole grams that an amount buys at a price per kg, rounded down so the shop never gives more than it charges for. */
-export const gramsForPaise = (paise, pricePerKg) => divide(paise * 1000, pricePerKg).q
+/** Whole grams that an amount buys at `price` paise per `perGrams` grams, rounded down so the shop never gives more than it charges for. */
+export const gramsForPaise = (paise, price, perGrams = 1000) => divide(paise * perGrams, price).q
+
+/** A loose item's price: paise for `grams`. Items saved before price_grams existed only have price_per_kg_paise, read as per 1000 g. */
+export function loosePrice(item) {
+  if (item.price_paise == null) return { paise: item.price_per_kg_paise, grams: 1000 }
+  return { paise: item.price_paise, grams: item.price_grams ?? 1000 }
+}
+
+/** "kg" for 1000 g, otherwise the weight, e.g. "750 g". */
+export const perWeightText = (grams) => (grams === 1000 ? 'kg' : formatQty(grams, 'loose'))
+
+/** "₹1,000 per 750 g" or "₹800 per kg". */
+export const loosePriceText = (item) => {
+  const { paise, grams } = loosePrice(item)
+  return `${formatRupees(paise)} per ${perWeightText(grams)}`
+}
 
 /** "2026-12-09" -> "Wednesday 9 December 2026". */
 const longDay = new Intl.DateTimeFormat('en-IN', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })

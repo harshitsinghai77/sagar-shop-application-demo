@@ -25,10 +25,10 @@ export const billName = (bill) => bill.label.trim() || `Bill ${bill.n}`
 
 export const billTotal = (bill) => bill.lines.reduce((sum, line) => sum + lineTotal(line), 0)
 
-/** Line total in paise. A loose line bought by amount charges that amount; a loose line by weight prices its grams per kg. Integer math only. */
+/** Line total in paise. A loose line bought by amount charges that amount; a loose line by weight prices its grams at the line's price for priceGrams. Integer math only. */
 export function lineTotal(line) {
   if (line.packSize !== 'loose') return line.quantity * line.charged
-  return line.by === 'amount' ? line.amount : paiseForGrams(line.quantity, line.charged)
+  return line.by === 'amount' ? line.amount : paiseForGrams(line.quantity, line.charged, line.priceGrams)
 }
 
 /** Packs held by the other open bills, keyed "itemId|packSize". Shown as "left" elsewhere; the server does not reserve them. */

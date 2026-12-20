@@ -1,6 +1,6 @@
 /**
  * Renders a form from a JSON definition in src/forms/*.json.
- * Field types: text, textarea, integer, money, phone, boolean, select, prices,
+ * Field types: text, textarea, integer, money, kg (weight stored as grams, typed in kg), phone, boolean, select, prices,
  * lookup (type-ahead over existing values; the page supplies options via the lookups prop).
  * To add a field, add it to the JSON. The backend must also accept the new key
  * (backend/items.py or backend/vendors.py), since it only stores fields it validates.
@@ -9,7 +9,7 @@ import { useState } from 'react'
 import Combobox from './Combobox.jsx'
 import { ChevronIcon, XIcon } from './icons.jsx'
 import { Button, Field, Input, Select, Textarea, Toggle } from './ui.jsx'
-import { formatQty, parseKg, toPaise, toRupeesText } from '../lib/format.js'
+import { formatQty, kgText, parseKg, toPaise, toRupeesText } from '../lib/format.js'
 
 export const PHONE = /^\+?[0-9 ]{7,15}$/
 const MAX_CUSTOM_GRAMS = 50_000 // custom pack weight, 50 kg (server limit)
@@ -32,6 +32,8 @@ export function initialValues(schema, record) {
           return [field.key, value === undefined || value === null ? '' : String(value)]
         case 'money':
           return [field.key, value === undefined || value === null ? '' : toRupeesText(value)]
+        case 'kg': // stored as grams, edited as kg text
+          return [field.key, value === undefined || value === null ? '' : kgText(value)]
         case 'prices': {
           // fixed: price text per listed size. custom: weights typed by the user, each with its price text.
           const fixed = Object.fromEntries(field.options.map((o) => [o.value, '']))
@@ -83,6 +85,16 @@ export function toBody(schema, values, { isEdit }) {
         const paise = toPaise(value)
         if (paise === null) errors[field.key] = 'Enter an amount like 450 or 450.50'
         else body[field.key] = paise
+        break
+      }
+      case 'kg': {
+        if (empty) {
+          if (field.required) errors[field.key] = 'Required'
+          break
+        }
+        const grams = parseKg(value)
+        if (grams === null) errors[field.key] = 'Enter a weight in kg, like 0.75'
+        else body[field.key] = grams
         break
       }
       case 'prices': {
@@ -285,7 +297,7 @@ function FieldInput({ field, value, onChange, error, errors, lookup, autoFocus }
           </Select>
         )
       else {
-        const inputMode = { integer: 'numeric', money: 'decimal', phone: 'tel' }[field.type]
+        const inputMode = { integer: 'numeric', money: 'decimal', kg: 'decimal', phone: 'tel' }[field.type]
         control = <Input {...common} inputMode={inputMode} type={field.type === 'phone' ? 'tel' : 'text'} />
         if (field.type === 'money')
           control = (

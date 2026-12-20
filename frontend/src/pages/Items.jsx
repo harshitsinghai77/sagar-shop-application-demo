@@ -6,11 +6,12 @@ import { ChevronIcon, PlusIcon } from '../components/icons.jsx'
 import SchemaForm, { initialValues, toBody } from '../components/SchemaForm.jsx'
 import itemSchema from '../forms/item.json'
 import { Badge, Button, EmptyState, Notice, PageHeader, SearchInput, Segmented, Select, Sheet, Spinner } from '../components/ui.jsx'
-import { formatRupees, packLabel } from '../lib/format.js'
+import { formatRupees, loosePrice, loosePriceText, packLabel } from '../lib/format.js'
 import { useItems } from '../lib/store.js'
 
 function ItemForm({ item, items, categories, onSaved, onOpenItem }) {
-  const [values, setValues] = useState(() => initialValues(itemSchema, item))
+  const loose = item && loosePrice(item)
+  const [values, setValues] = useState(() => initialValues(itemSchema, item && { ...item, price_paise: loose.paise, price_grams: loose.grams }))
   const [errors, setErrors] = useState({})
   const [serverError, setServerError] = useState('')
   const [similar, setSimilar] = useState(null)
@@ -150,7 +151,7 @@ function ItemDetails({ item }) {
         <dd className="flex flex-wrap gap-2">
           {item.sold_loose ? (
             <span className="rounded-md bg-zinc-100 px-2 py-1">
-              Loose · <span className="font-medium">{formatRupees(item.price_per_kg_paise)} per kg</span>
+              Loose · <span className="font-medium">{loosePriceText(item)}</span>
             </span>
           ) : (
             item.pack_sizes.map((p) => (
@@ -287,7 +288,7 @@ export default function Items({ me }) {
                   <p className="mt-0.5 text-xs text-zinc-500">{item.category}</p>
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
                     {item.sold_loose ? (
-                      <span className="rounded-md bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-800">Loose {formatRupees(item.price_per_kg_paise)} per kg</span>
+                      <span className="rounded-md bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-800">Loose {loosePriceText(item)}</span>
                     ) : (
                       item.pack_sizes.map((p) => (
                         <span key={p.size} className="rounded-md bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-800">
