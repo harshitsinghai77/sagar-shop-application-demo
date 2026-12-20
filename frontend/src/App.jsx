@@ -6,6 +6,7 @@ import { BellIcon, BoxIcon, ChartIcon, ClockIcon, HomeIcon, InboxIcon, LayersIco
 import ExpiryBanner from './components/ExpiryBanner.jsx'
 import { Button, Segmented, Sheet, Spinner } from './components/ui.jsx'
 import { useStore } from './lib/state.js'
+import { clearBills, useLeaveWarning } from './lib/bills.js'
 import { clearCollections, useExpiry } from './lib/store.js'
 import Activity from './pages/Activity.jsx'
 import Alerts from './pages/Alerts.jsx'
@@ -77,15 +78,19 @@ function NavLink({ page, active, compact, badge }) {
 export default function App() {
   const session = useStore(sessionStore)
   const signedOut = !import.meta.env.DEV && !session.signedIn
-  // Cached lists belong to the signed-in user, so drop them when the session ends.
+  // Cached lists and open bills belong to the signed-in user, so drop them when the session ends.
   useEffect(() => {
-    if (signedOut) clearCollections()
+    if (signedOut) {
+      clearCollections()
+      clearBills()
+    }
   }, [signedOut])
   return signedOut ? <Login /> : <SignedInApp />
 }
 
 function SignedInApp() {
   const pageId = useHashPage()
+  useLeaveWarning()
   const [me, setMe] = useState(null)
   const [error, setError] = useState('')
   const [moreOpen, setMoreOpen] = useState(false)

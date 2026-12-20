@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { api, ApiError } from '../api.js'
+import { billName, billTotal, closeBill, setSaving, updateBill, useBills } from '../lib/bills.js'
 import { formatRupees, istToUtcIso, PACK_LABELS, PAYMENT_MODE_LABELS, todayIST, toPaise, toRupeesText, utcIsoToIst } from '../lib/format.js'
 import Combobox, { normalize } from './Combobox.jsx'
 import { XIcon } from './icons.jsx'
@@ -179,22 +180,32 @@ function SaleTime({ lateAt, onChange }) {
 }
 
 /**
- * The counter cart (SELL-1 to SELL-7). Lines are kept in the browser until saved.
- * packsLeft(itemId, packSize) comes from the stock list. onSaved(sale) runs after a save, refresh() after a stock conflict.
+ * The counter cart for one open bill (SELL-1 to SELL-7, SELL-10). The bill's lines, payment mode and sale time live in the store.
+ * packsLeft(itemId, packSize) comes from the stock list, minus packs held by other open bills.
+ * onSaved(sale, billId) runs after a save. refresh() runs after a stock conflict.
  */
-export default function SaleCart({ items, packsLeft, isMarked, onSaved, refresh }) {
-  const [lines, setLines] = useState([])
+export default function SaleCart({ bill, items, packsLeft, isMarked, onSaved, refresh }) {
+  const { bills, saving: savingIds } = useBills()
+  const saving = savingIds.includes(bill.id)
   const [text, setText] = useState('')
-  const [mode, setMode] = useState(null)
   const [modeMissing, setModeMissing] = useState(false)
-  const [lateAt, setLateAt] = useState(null)
   const [notice, setNotice] = useState('')
-  const [saving, setSaving] = useState(false)
+  const [confirmDiscard, setConfirmDiscard] = useState(false)
+
+  const { lines, payment_mode: mode, sold_at: lateAt } = bill
+  const setLines = (change) => updateBill(bill.id, (b) => ({ lines: change(b.lines) }))
+  const setMode = (value) => updateBill(bill.id, () => ({ payment_mode: value }))
+  const setLateAt = (value) => updateBill(bill.id, () => ({ sold_at: value }))
 
   const options = items.filter((i) => i.active && !i.merged_into).map((i) => ({ value: i.id, label: i.name, hint: i.category, item: i }))
   const picked = options.find((o) => normalize(o.label) === normalize(text))?.item
-  const total = lines.reduce((sum, line) => sum + line.quantity * line.charged, 0)
+  const total = billTotal(bill)
   const discount = lines.reduce((sum, line) => sum + discountOf(line), 0)
+
+  function discard() {
+    if (lines.length === 0) return closeBill(bill.id)
+    setConfirmDiscard(true)
+  }
 
   function changeLine(key, patch) {
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch, error: '' } : l)))
@@ -224,7 +235,7 @@ export default function SaleCart({ items, packsLeft, isMarked, onSaved, refresh 
       const problem = soldAt ? soldAtError(soldAt) : 'Pick a valid date and time'
       if (problem) return setNotice(problem)
     }
-    setSaving(true)
+    setSaving(bill.id, true)
     try {
       const sale = await api('/sales', {
         method: 'POST',
@@ -234,11 +245,7 @@ export default function SaleCart({ items, packsLeft, isMarked, onSaved, refresh 
           lines: lines.map((l) => ({ item_id: l.itemId, pack_size: l.packSize, quantity: l.quantity, charged_price_paise: l.charged })),
         },
       })
-      setLines([])
-      setMode(null)
-      setModeMissing(false)
-      setLateAt(null)
-      onSaved(sale)
+      onSaved(sale, bill.id)
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         refresh()
@@ -250,13 +257,39 @@ export default function SaleCart({ items, packsLeft, isMarked, onSaved, refresh 
         setNotice(err instanceof ApiError ? err.message : 'Could not save the sale. Try again.')
       }
     } finally {
-      setSaving(false)
+      setSaving(bill.id, false)
     }
   }
 
   return (
     <section aria-label="New sale" className="rounded-2xl bg-white ring-1 ring-zinc-200">
       <div className="space-y-4 p-4 md:p-5">
+        <div className="flex items-end gap-3">
+          <Field label="Name or note (optional)" className="min-w-0 flex-1">
+            <Input name="bill_label" maxLength={30} placeholder="e.g. Sharma ji or red bag" value={bill.label} onChange={(e) => updateBill(bill.id, () => ({ label: e.target.value }))} />
+          </Field>
+          {(lines.length > 0 || bills.length > 1) && (
+            <Button variant="ghost" className="shrink-0" onClick={discard}>
+              Discard bill
+            </Button>
+          )}
+        </div>
+        {confirmDiscard && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-amber-50 p-3 ring-1 ring-inset ring-amber-200">
+            <p className="text-sm font-medium text-amber-900">
+              Discard {billName(bill)} ({formatRupees(total)})?
+            </p>
+            <div className="flex gap-2">
+              <Button variant="secondary" size="sm" onClick={() => setConfirmDiscard(false)}>
+                Keep bill
+              </Button>
+              <Button variant="danger" size="sm" onClick={() => closeBill(bill.id)}>
+                Discard
+              </Button>
+            </div>
+          </div>
+        )}
+
         <Field label="Add item">
           <Combobox name="item" value={text} onChange={setText} options={options} onSelect={(o) => setText(o.label)} placeholder="Type an item name" />
         </Field>
