@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api, ApiError } from '../api.js'
-import { addDays, formatDay, formatRupees, istToUtcIso, PACK_LABELS, packWord, todayIST, utcIsoToIst, WASTE_REASON_LABELS } from '../lib/format.js'
+import { addDays, formatDay, formatQty, formatRupees, istToUtcIso, kgText, packLabel, paiseForGrams, parseKg, todayIST, utcIsoToIst, WASTE_REASON_LABELS } from '../lib/format.js'
 import { Stepper } from './SaleCart.jsx'
 import { Button, Field, Input, Notice, Sheet, Textarea } from './ui.jsx'
 
@@ -41,9 +41,12 @@ function WastedAt({ value, onChange }) {
   )
 }
 
-/** WASTE-1 to WASTE-4. Staff and owner both record wastage. The owner also sees its loss value as they type. initialReason and initialQuantity preset the form for Move to wastage. */
+/** WASTE-1 to WASTE-4. Staff and owner both record wastage. The owner also sees its loss value as they type. initialReason and initialQuantity preset the form for Move to wastage (grams for a loose batch). */
 export default function RecordWastageSheet({ batch, item, isOwner, onClose, onSaved, initialReason = null, initialQuantity = 1 }) {
-  const [quantity, setQuantity] = useState(initialQuantity)
+  const loose = batch.pack_size === 'loose'
+  const [packQty, setPackQty] = useState(initialQuantity)
+  const [weightText, setWeightText] = useState(() => (loose ? kgText(initialQuantity) : ''))
+  const quantity = loose ? (parseKg(weightText) ?? 0) : packQty
   const [reason, setReason] = useState(initialReason)
   const [reasonMissing, setReasonMissing] = useState(false)
   const [note, setNote] = useState('')
@@ -55,6 +58,7 @@ export default function RecordWastageSheet({ batch, item, isOwner, onClose, onSa
   async function save() {
     setError('')
     if (!reason) return setReasonMissing(true)
+    if (quantity < 1 || quantity > left) return setError(`Enter up to ${formatQty(left, batch.pack_size)}`)
     let wasted
     if (wastedAt) {
       wasted = istToUtcIso(wastedAt.date, wastedAt.time)
@@ -63,13 +67,15 @@ export default function RecordWastageSheet({ batch, item, isOwner, onClose, onSa
     setSaving(true)
     try {
       await api('/wastage', { method: 'POST', body: { batch_id: batch.id, quantity, reason, note: note.trim(), ...(wasted && { wasted_at: wasted }) } })
-      onSaved(`Wastage saved · ${quantity} ${packWord(quantity)}`)
+      onSaved(`Wastage saved · ${formatQty(quantity, batch.pack_size)}`)
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Could not save the wastage. Try again.')
     } finally {
       setSaving(false)
     }
   }
+
+  const loss = loose ? paiseForGrams(quantity, batch.cost_per_kg_paise ?? 0) : quantity * batch.cost_paise
 
   return (
     <Sheet
@@ -87,20 +93,26 @@ export default function RecordWastageSheet({ batch, item, isOwner, onClose, onSa
 
         <div className="rounded-xl bg-zinc-50 p-3">
           <p className="font-medium">
-            {item.name} · {PACK_LABELS[batch.pack_size]}
+            {item.name} · {packLabel(batch.pack_size)}
           </p>
           <p className="mt-0.5 text-sm text-zinc-600">
-            {left} {packWord(left)} left · Expires {formatDay(batch.expiry_date)} · {batch.vendor_name}
+            {formatQty(left, batch.pack_size)} left · Expires {formatDay(batch.expiry_date)} · {batch.vendor_name}
           </p>
         </div>
 
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <p className="text-sm font-medium text-zinc-700">Packs wasted</p>
-            <p className="text-xs text-zinc-500">Up to {left}</p>
+        {loose ? (
+          <Field label="Weight wasted (kg)" hint={`Up to ${formatQty(left, 'loose')}`}>
+            <Input name="wasted_weight" inputMode="decimal" value={weightText} onChange={(e) => setWeightText(e.target.value)} aria-invalid={quantity < 1 || quantity > left || undefined} />
+          </Field>
+        ) : (
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-medium text-zinc-700">Packs wasted</p>
+              <p className="text-xs text-zinc-500">Up to {left}</p>
+            </div>
+            <Stepper label="packs" value={packQty} max={left} onChange={setPackQty} />
           </div>
-          <Stepper label="packs" value={quantity} max={left} onChange={setQuantity} />
-        </div>
+        )}
 
         <div>
           <p className="mb-2 text-sm font-medium text-zinc-700">Reason</p>
@@ -136,7 +148,7 @@ export default function RecordWastageSheet({ batch, item, isOwner, onClose, onSa
         {isOwner && (
           <div className="flex items-center justify-between rounded-xl bg-amber-50 px-4 py-3 ring-1 ring-inset ring-amber-200">
             <span className="text-sm font-medium text-amber-900">Loss from this wastage</span>
-            <span className="text-lg font-semibold tabular-nums text-amber-900">{formatRupees(quantity * batch.cost_paise)}</span>
+            <span className="text-lg font-semibold tabular-nums text-amber-900">{formatRupees(loss)}</span>
           </div>
         )}
       </div>

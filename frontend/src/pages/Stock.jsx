@@ -6,8 +6,8 @@ import StockSheet from '../components/StockSheet.jsx'
 import WastageSheet from '../components/WastageSheet.jsx'
 import WastageTab from '../components/WastageTab.jsx'
 import { Badge, EmptyState, Notice, PageHeader, SearchInput, Segmented, Spinner, Toast } from '../components/ui.jsx'
-import { PACK_LABELS } from '../lib/format.js'
-import { useItems, useStock, useWastage, useExpiry } from '../lib/store.js'
+import { formatQty, packLabel } from '../lib/format.js'
+import { stockLeft, useItems, useStock, useWastage, useExpiry } from '../lib/store.js'
 
 /** `#/stock/<item_id>` opens that item's stock sheet. Alerts links use this. */
 const readHashItemId = () => window.location.hash.match(/^#\/stock\/([^/]+)/)?.[1] ?? null
@@ -32,18 +32,24 @@ function ItemCard({ row, packsOf }) {
             <p className="font-medium">{item.name}</p>
             {status === 'low' && <Badge tone="amber">Low</Badge>}
             {status === 'out' && <Badge tone="red">Out</Badge>}
-            {expired > 0 && <Badge tone="red">{expired} expired</Badge>}
+            {expired > 0 && <Badge tone="red">{formatQty(expired, item.sold_loose ? 'loose' : 'pack')} expired</Badge>}
           </div>
           <p className="mt-0.5 text-xs text-zinc-500">{item.category}</p>
           <div className="mt-1.5 flex flex-wrap gap-1.5">
-            {item.pack_sizes.map((pack) => {
-              const left = packsOf(item.id, pack.size)
-              return (
-                <span key={pack.size} className={`rounded-md px-2 py-0.5 text-xs font-medium ${left ? 'bg-zinc-100 text-zinc-800' : 'bg-zinc-50 text-zinc-400'}`}>
-                  {PACK_LABELS[pack.size]} · {left} left
-                </span>
-              )
-            })}
+            {item.sold_loose ? (
+              <span className={`rounded-md px-2 py-0.5 text-xs font-medium ${packsOf(item.id, 'loose') ? 'bg-zinc-100 text-zinc-800' : 'bg-zinc-50 text-zinc-400'}`}>
+                By weight · {formatQty(packsOf(item.id, 'loose'), 'loose')} left
+              </span>
+            ) : (
+              item.pack_sizes.map((pack) => {
+                const left = packsOf(item.id, pack.size)
+                return (
+                  <span key={pack.size} className={`rounded-md px-2 py-0.5 text-xs font-medium ${left ? 'bg-zinc-100 text-zinc-800' : 'bg-zinc-50 text-zinc-400'}`}>
+                    {packLabel(pack.size)} · {left} left
+                  </span>
+                )
+              })
+            )}
           </div>
         </div>
         <ChevronIcon className="size-4 shrink-0 text-zinc-300" />
@@ -81,7 +87,7 @@ export default function Stock({ me }) {
     wastage.reload()
   }, [])
 
-  const packMap = useMemo(() => new Map((stock.data ?? []).map((s) => [`${s.item_id}|${s.pack_size}`, s.packs_left])), [stock.data])
+  const packMap = useMemo(() => new Map((stock.data ?? []).map((s) => [`${s.item_id}|${s.pack_size}`, stockLeft(s)])), [stock.data])
   const packsOf = (itemId, packSize) => packMap.get(`${itemId}|${packSize}`) ?? 0
 
   const rows = useMemo(() => {
@@ -89,8 +95,8 @@ export default function Stock({ me }) {
     const totals = new Map()
     const expired = new Map()
     for (const s of stock.data ?? []) {
-      totals.set(s.item_id, (totals.get(s.item_id) ?? 0) + s.packs_left)
-      expired.set(s.item_id, (expired.get(s.item_id) ?? 0) + (s.expired_packs ?? 0))
+      totals.set(s.item_id, (totals.get(s.item_id) ?? 0) + stockLeft(s))
+      expired.set(s.item_id, (expired.get(s.item_id) ?? 0) + (s.expired_packs ?? s.expired_grams ?? 0))
     }
     return (items.data ?? [])
       .filter((item) => item.active && !item.merged_into)

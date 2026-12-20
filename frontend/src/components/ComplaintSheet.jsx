@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, ApiError } from '../api.js'
-import { formatDateTime, formatDay, PACK_LABELS, utcIsoToIst } from '../lib/format.js'
+import { formatDateTime, formatDay, packLabel, utcIsoToIst } from '../lib/format.js'
 import History from './History.jsx'
 import { Badge, Button, Field, Notice, Segmented, Sheet, Spinner, Textarea } from './ui.jsx'
 
@@ -90,7 +90,7 @@ export default function ComplaintSheet({ id, onClose, onChanged }) {
                 <Detail label="Phone">{entry.customer_phone ? <a href={`tel:${entry.customer_phone.replace(/\s/g, '')}`} className="underline underline-offset-4">{entry.customer_phone}</a> : '—'}</Detail>
                 <Detail label="Batch" wide>
                   {entry.batch_id
-                    ? `${PACK_LABELS[entry.pack_size]} · ${entry.vendor_name} · arrived ${formatDay(utcIsoToIst(entry.batch_arrived_at).date)}`
+                    ? `${packLabel(entry.pack_size)} · ${entry.vendor_name} · arrived ${formatDay(utcIsoToIst(entry.batch_arrived_at).date)}`
                     : 'Not linked to a batch'}
                 </Detail>
                 <Detail label="What happened" wide>

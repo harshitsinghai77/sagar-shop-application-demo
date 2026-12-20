@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, ApiError } from '../api.js'
 import History from './History.jsx'
 import { Badge, Button, Field, Input, Notice, Segmented, Sheet, Spinner } from './ui.jsx'
-import { formatDateTime, formatDay, formatRupees, PACK_LABELS, PAYMENT_LABELS, todayIST } from '../lib/format.js'
+import { formatDateTime, formatDay, formatQty, formatRupees, packLabel, PAYMENT_LABELS, todayIST } from '../lib/format.js'
 
 const MAX_BILL = 40
 const isDate = (text) => /^\d{4}-\d{2}-\d{2}$/.test(text)
@@ -12,16 +12,18 @@ const stockUntouched = (purchase) => (purchase.batches ?? []).every((b) => b.qua
 
 function LineRow({ line, batches }) {
   const batch = batches?.find((b) => b.id === line.batch_id)
+  const loose = line.pack_size === 'loose'
   const costParts = line.cost_paise !== undefined ? [`${formatRupees(line.cost_paise)}/pack`, formatRupees(line.line_total_paise)] : []
+  if (line.cost_per_kg_paise !== undefined) costParts.push(`${formatRupees(line.cost_per_kg_paise)}/kg`, formatRupees(line.line_total_paise))
   return (
     <li className="py-3">
       <p className="font-medium">{line.item_name}</p>
       <p className="mt-0.5 text-sm text-zinc-600">
-        {[PACK_LABELS[line.pack_size], `${line.quantity} ${line.quantity === 1 ? 'pack' : 'packs'}`, ...costParts].join(' · ')}
+        {[packLabel(line.pack_size), formatQty(line.quantity, line.pack_size), ...costParts].join(' · ')}
       </p>
       <p className="mt-0.5 text-xs text-zinc-500">
         Expires {formatDay(line.expiry_date)}
-        {batch && ` · ${batch.quantity_left} of ${line.quantity} left`}
+        {batch && (loose ? ` · ${formatQty(batch.quantity_left, 'loose')} of ${formatQty(line.quantity, 'loose')} left` : ` · ${batch.quantity_left} of ${line.quantity} left`)}
       </p>
     </li>
   )

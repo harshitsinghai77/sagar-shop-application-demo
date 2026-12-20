@@ -44,7 +44,9 @@ export const formatDay = (date) => day.format(new Date(`${date}T00:00:00Z`))
 
 export const PAYMENT_LABELS = { on_delivery: 'Pay on delivery', credit: 'Credit', paid: 'Paid', unpaid: 'Unpaid' }
 export const PAYMENT_MODE_LABELS = { cash: 'Cash', upi: 'UPI', card: 'Card' }
-export const PACK_LABELS = { '250g': '250 g', '500g': '500 g', '1kg': '1 kg', '2kg': '2 kg', '5kg': '5 kg', piece: 'Piece' }
+export const PACK_LABELS = { '250g': '250 g', '500g': '500 g', '1kg': '1 kg', '2kg': '2 kg', '5kg': '5 kg', piece: 'Piece', loose: 'By weight' }
+/** Custom pack sizes such as "1.2kg" or "750g" are not in PACK_LABELS, so their unit gets a space. */
+export const packLabel = (size) => PACK_LABELS[size] ?? size.replace(/(kg|g)$/, ' $1')
 export const WASTE_REASON_LABELS = {
   damaged: 'Dropped/damaged',
   expired: 'Expired',
@@ -55,6 +57,41 @@ export const WASTE_REASON_LABELS = {
   count_difference: 'Stock count difference',
 }
 export const packWord = (n) => (n === 1 ? 'pack' : 'packs')
+
+/** Grams as kg text without float maths: 3250 -> "3.25", 1000 -> "1". */
+export function kgText(grams) {
+  const frac = String(grams % 1000).padStart(3, '0').replace(/0+$/, '')
+  return `${Math.floor(grams / 1000)}${frac ? `.${frac}` : ''}`
+}
+
+/** Quantity in its unit: "3 packs", "750 g" or "3.25 kg" for loose grams. Packs and grams are never added together. */
+export function formatQty(quantity, packSize) {
+  if (packSize !== 'loose') return `${quantity} ${packWord(quantity)}`
+  return quantity < 1000 ? `${quantity} g` : `${kgText(quantity)} kg`
+}
+
+/** "1.2", "0.75", ".250", "2." (kg) -> whole grams. Null for text that is not a number, zero, or has more than 3 decimals. */
+export function parseKg(text) {
+  const m = /^(\d*)(?:\.(\d{0,3}))?$/.exec(String(text).trim())
+  if (!m || m[1].length > 6 || (!m[1] && !m[2])) return null
+  const grams = Number(m[1] || 0) * 1000 + Number((m[2] || '').padEnd(3, '0'))
+  return grams > 0 ? grams : null
+}
+
+/** Integer division that returns the quotient and remainder, so the maths stays exact. */
+const divide = (n, d) => {
+  const r = n % d
+  return { q: (n - r) / d, r }
+}
+
+/** Paise for grams at a price per kg, rounded half up (the same rule as the server). */
+export function paiseForGrams(grams, pricePerKg) {
+  const { q, r } = divide(grams * pricePerKg, 1000)
+  return q + (r >= 500 ? 1 : 0)
+}
+
+/** Whole grams that an amount buys at a price per kg, rounded down so the shop never gives more than it charges for. */
+export const gramsForPaise = (paise, pricePerKg) => divide(paise * 1000, pricePerKg).q
 
 /** "2026-12-09" -> "Wednesday 9 December 2026". */
 const longDay = new Intl.DateTimeFormat('en-IN', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })

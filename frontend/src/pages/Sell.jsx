@@ -6,7 +6,7 @@ import SalesPanel from '../components/SalesPanel.jsx'
 import { Notice, PageHeader, Spinner, Toast } from '../components/ui.jsx'
 import { addBill, closeBill, packsHeldElsewhere, selectBill, useBills } from '../lib/bills.js'
 import { formatRupees, todayIST } from '../lib/format.js'
-import { useExpiry, useItems, useSales, useStock, useBatches } from '../lib/store.js'
+import { stockLeft, useExpiry, useItems, useSales, useStock, useBatches } from '../lib/store.js'
 
 /** `#/sell/<id>` opens that sale's sheet. */
 const readHashSaleId = () => window.location.hash.match(/^#\/sell\/([^/]+)/)?.[1] ?? null
@@ -41,7 +41,7 @@ export default function Sell({ me }) {
     batches.reload()
   }, [])
 
-  const stockMap = useMemo(() => new Map((stock.data ?? []).map((s) => [`${s.item_id}|${s.pack_size}`, s.packs_left])), [stock.data])
+  const stockMap = useMemo(() => new Map((stock.data ?? []).map((s) => [`${s.item_id}|${s.pack_size}`, stockLeft(s)])), [stock.data])
   // Packs in other open bills on this device are not left for this one. The server check at save is still the final word.
   const packsLeft = (itemId, packSize) => Math.max(0, (stockMap.get(`${itemId}|${packSize}`) ?? 0) - (held.get(`${itemId}|${packSize}`) ?? 0))
 

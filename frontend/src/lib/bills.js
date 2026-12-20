@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { paiseForGrams } from './format.js'
 import { createStore, useStore } from './state.js'
 
 // SELL-10: up to 8 open bills on the counter. Memory only, so a page reload drops them.
@@ -22,7 +23,13 @@ const freeNumber = (bills) => {
 /** "Sharma ji" when labelled, otherwise "Bill 2". */
 export const billName = (bill) => bill.label.trim() || `Bill ${bill.n}`
 
-export const billTotal = (bill) => bill.lines.reduce((sum, line) => sum + line.quantity * line.charged, 0)
+export const billTotal = (bill) => bill.lines.reduce((sum, line) => sum + lineTotal(line), 0)
+
+/** Line total in paise. A loose line bought by amount charges that amount; a loose line by weight prices its grams per kg. Integer math only. */
+export function lineTotal(line) {
+  if (line.packSize !== 'loose') return line.quantity * line.charged
+  return line.by === 'amount' ? line.amount : paiseForGrams(line.quantity, line.charged)
+}
 
 /** Packs held by the other open bills, keyed "itemId|packSize". Shown as "left" elsewhere; the server does not reserve them. */
 export function packsHeldElsewhere(bills, activeId) {

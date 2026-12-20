@@ -3,9 +3,9 @@ import { api } from '../api.js'
 import { BarChart, Panel, StatCard } from '../components/ReportParts.jsx'
 import { ChevronIcon } from '../components/icons.jsx'
 import { Badge, ChartSkeleton, EmptyState, Notice, PageHeader, Spinner } from '../components/ui.jsx'
-import { addDays, expiryText, formatDay, formatLongDay, formatRupees, formatWeekday, PACK_LABELS, packWord, profitTone, todayIST } from '../lib/format.js'
+import { addDays, expiryText, formatDay, formatLongDay, formatQty, formatRupees, formatWeekday, packLabel, profitTone, todayIST } from '../lib/format.js'
 import { useReport } from '../lib/reports.js'
-import { useExpiry, useItems, usePurchases, useStock } from '../lib/store.js'
+import { useExpiry, useItems, usePurchases, useStock, stockLeft } from '../lib/store.js'
 
 const LEVELS = {
   expired: { label: 'Expired', tone: 'red' },
@@ -54,7 +54,7 @@ export default function Home() {
   const expiringCount = (counts.expired ?? 0) + (counts.final ?? 0)
 
   const packs = new Map()
-  for (const s of stock.data ?? []) packs.set(s.item_id, (packs.get(s.item_id) ?? 0) + s.packs_left)
+  for (const s of stock.data ?? []) packs.set(s.item_id, (packs.get(s.item_id) ?? 0) + stockLeft(s))
   const lowIds = new Set(stock.totals.low ?? [])
   const activeItems = (items.data ?? []).filter((i) => i.active && !i.merged_into)
   const stockReady = Boolean(items.data && stock.data)
@@ -135,10 +135,10 @@ export default function Home() {
                         <a href="#/alerts" className="flex items-center justify-between gap-3 py-2.5 hover:bg-zinc-50">
                           <div className="min-w-0">
                             <p className="truncate text-sm font-medium">
-                              {alert.item_name} <span className="font-normal text-zinc-500">{PACK_LABELS[alert.pack_size]}</span>
+                              {alert.item_name} <span className="font-normal text-zinc-500">{packLabel(alert.pack_size)}</span>
                             </p>
                             <p className="text-xs text-zinc-500">
-                              {alert.packs_left} {packWord(alert.packs_left)} left, {expiryText(alert.days_left)}
+                              {formatQty(stockLeft(alert), alert.pack_size)} left, {expiryText(alert.days_left)}
                             </p>
                           </div>
                           <Badge tone={level.tone}>{level.label}</Badge>

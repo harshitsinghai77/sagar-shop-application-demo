@@ -1,10 +1,10 @@
-import { formatDay, formatRupees, formatTime, PACK_LABELS, PAYMENT_MODE_LABELS, todayIST } from '../lib/format.js'
+import { formatDay, formatQty, formatRupees, formatTime, packLabel, PAYMENT_MODE_LABELS, todayIST } from '../lib/format.js'
 import { Badge, EmptyState, Input, Notice, Spinner, Toggle } from './ui.jsx'
 
 const MODES = Object.keys(PAYMENT_MODE_LABELS)
 
 function SaleRow({ sale }) {
-  const names = sale.lines.map((l) => `${l.item_name} ${PACK_LABELS[l.pack_size]} × ${l.quantity}`).join(', ')
+  const names = sale.lines.map((l) => `${l.item_name} ${l.pack_size === 'loose' ? formatQty(l.quantity, 'loose') : `${packLabel(l.pack_size)} × ${l.quantity}`}`).join(', ')
   return (
     <a href={`#/sell/${sale.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-zinc-50">
       <div className="min-w-0 flex-1">

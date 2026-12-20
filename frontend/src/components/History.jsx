@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../api.js'
 import itemSchema from '../forms/item.json'
 import vendorSchema from '../forms/vendor.json'
-import { formatDateTime, formatDay, formatRupees, PACK_LABELS, PAYMENT_LABELS, PAYMENT_MODE_LABELS } from '../lib/format.js'
+import { formatDateTime, formatDay, formatRupees, packLabel, PAYMENT_LABELS, PAYMENT_MODE_LABELS } from '../lib/format.js'
 import { Spinner } from './ui.jsx'
 
 const ACTION_LABELS = {
@@ -56,7 +56,7 @@ function show(key, value) {
   if (key === 'payment_mode') return PAYMENT_MODE_LABELS[value]
   if (key === 'paid_on') return formatDay(value)
   if (PAYMENT_LABELS[value]) return PAYMENT_LABELS[value]
-  if (key === 'pack_sizes') return value.map((p) => `${PACK_LABELS[p.size]} ${formatRupees(p.price_paise)}`).join(', ')
+  if (key === 'pack_sizes') return value.map((p) => `${packLabel(p.size)} ${formatRupees(p.price_paise)}`).join(', ')
   return String(value)
 }
 

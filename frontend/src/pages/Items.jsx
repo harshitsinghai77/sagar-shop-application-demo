@@ -6,7 +6,7 @@ import { ChevronIcon, PlusIcon } from '../components/icons.jsx'
 import SchemaForm, { initialValues, toBody } from '../components/SchemaForm.jsx'
 import itemSchema from '../forms/item.json'
 import { Badge, Button, EmptyState, Notice, PageHeader, SearchInput, Segmented, Select, Sheet, Spinner } from '../components/ui.jsx'
-import { formatRupees, PACK_LABELS } from '../lib/format.js'
+import { formatRupees, packLabel } from '../lib/format.js'
 import { useItems } from '../lib/store.js'
 
 function ItemForm({ item, items, categories, onSaved, onOpenItem }) {
@@ -148,11 +148,17 @@ function ItemDetails({ item }) {
       <div className="col-span-2">
         <dt className="mb-1 text-zinc-500">Prices</dt>
         <dd className="flex flex-wrap gap-2">
-          {item.pack_sizes.map((p) => (
-            <span key={p.size} className="rounded-md bg-zinc-100 px-2 py-1">
-              {PACK_LABELS[p.size]} · <span className="font-medium">{formatRupees(p.price_paise)}</span>
+          {item.sold_loose ? (
+            <span className="rounded-md bg-zinc-100 px-2 py-1">
+              Loose · <span className="font-medium">{formatRupees(item.price_per_kg_paise)} per kg</span>
             </span>
-          ))}
+          ) : (
+            item.pack_sizes.map((p) => (
+              <span key={p.size} className="rounded-md bg-zinc-100 px-2 py-1">
+                {packLabel(p.size)} · <span className="font-medium">{formatRupees(p.price_paise)}</span>
+              </span>
+            ))
+          )}
         </dd>
       </div>
     </dl>
@@ -280,11 +286,15 @@ export default function Items({ me }) {
                   </div>
                   <p className="mt-0.5 text-xs text-zinc-500">{item.category}</p>
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
-                    {item.pack_sizes.map((p) => (
-                      <span key={p.size} className="rounded-md bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-800">
-                        {PACK_LABELS[p.size]} {formatRupees(p.price_paise)}
-                      </span>
-                    ))}
+                    {item.sold_loose ? (
+                      <span className="rounded-md bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-800">Loose {formatRupees(item.price_per_kg_paise)} per kg</span>
+                    ) : (
+                      item.pack_sizes.map((p) => (
+                        <span key={p.size} className="rounded-md bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-800">
+                          {packLabel(p.size)} {formatRupees(p.price_paise)}
+                        </span>
+                      ))
+                    )}
                   </div>
                 </div>
                 <ChevronIcon className="size-4 shrink-0 text-zinc-300" />

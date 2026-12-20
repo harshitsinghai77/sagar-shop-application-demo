@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, ApiError } from '../api.js'
-import { formatDay, istToUtcIso, PACK_LABELS, utcIsoToIst } from '../lib/format.js'
+import { formatDay, formatQty, istToUtcIso, packLabel, utcIsoToIst } from '../lib/format.js'
 import Combobox, { normalize } from './Combobox.jsx'
 import { PHONE } from './SchemaForm.jsx'
 import { Button, Field, Input, Notice, Sheet, Spinner, Textarea } from './ui.jsx'
@@ -174,7 +174,7 @@ export default function NewComplaintSheet({ items, onClose, onSaved }) {
                   selected={batchId === batch.id}
                   onClick={() => setBatchPick({ key: candidateKey, id: batch.id })}
                   title={`Arrived ${formatDay(utcIsoToIst(batch.arrived_at).date)} · ${batch.vendor_name}`}
-                  detail={`${PACK_LABELS[batch.pack_size]} · Expires ${formatDay(batch.expiry_date)} · ${batch.quantity_left > 0 ? `${batch.quantity_left} packs left` : 'Sold out'}`}
+                  detail={`${packLabel(batch.pack_size)} · Expires ${formatDay(batch.expiry_date)} · ${batch.quantity_left > 0 ? `${formatQty(batch.quantity_left, batch.pack_size)} left` : 'Sold out'}`}
                 />
               ))}
               {candidateRows.length === 0 && <p className="text-sm text-zinc-500">No batch of this item was on sale then. Save with Not sure.</p>}

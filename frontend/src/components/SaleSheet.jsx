@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api.js'
-import { formatDateTime, formatRupees, formatTime, PACK_LABELS, PAYMENT_MODE_LABELS } from '../lib/format.js'
+import { formatDateTime, formatQty, formatRupees, formatTime, packLabel, PAYMENT_MODE_LABELS } from '../lib/format.js'
 import History from './History.jsx'
 import { Badge, Button, Notice, Segmented, Sheet, Spinner } from './ui.jsx'
 
@@ -87,7 +87,7 @@ export default function SaleSheet({ id, isOwner, onClose, onChanged }) {
                         <div className="min-w-0">
                           <p className="font-medium">{line.item_name}</p>
                           <p className="mt-0.5 text-sm text-zinc-600">
-                            {PACK_LABELS[line.pack_size]} · {line.quantity} × {formatRupees(line.charged_price_paise)}
+                            {packLabel(line.pack_size)} · {line.pack_size === 'loose' ? `${formatQty(line.quantity, 'loose')} at ${formatRupees(line.charged_price_paise)} per kg` : `${line.quantity} × ${formatRupees(line.charged_price_paise)}`}
                           </p>
                           {discounted && (
                             <p className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-zinc-500">

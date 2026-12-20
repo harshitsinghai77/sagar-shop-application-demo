@@ -73,6 +73,9 @@ export const usePurchases = createCollection('/purchases', 'purchases', (a, b) =
 
 export const useStock = createCollection('/stock', 'stock', (a, b) => a.item_id.localeCompare(b.item_id) || a.pack_size.localeCompare(b.pack_size))
 
+/** Units left on a stock row: grams for a loose row (unit 'g'), packs for a packed row. */
+export const stockLeft = (row) => (row.unit === 'g' ? row.grams_left : row.packs_left)
+
 // Wastage changes stock, so callers reload useStock too. No upsert: the totals would need recounting.
 export const useWastage = createCollection('/wastage', 'wastage', (a, b) => b.wasted_at.localeCompare(a.wasted_at))
 
