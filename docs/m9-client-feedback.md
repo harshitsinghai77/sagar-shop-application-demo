@@ -31,9 +31,17 @@ So requests 1 and 2 change the data model. Request 3 is a frontend change only.
 | C. Weight on a sale line with no stock tracking | Type any weight, stock is not reduced. | Rejected. Stock, wastage and expiry would be wrong for loose items. |
 | D. Sell loose from an opened pack | A 1kg pack is opened and sold by weight. | Not now. Needs pack-to-grams conversion. Ask the owner if it happens often. |
 
+### Owner answers (decided)
+
+- Only some items are loose, such as certain barfi and rasmalai. They are marked when the item is registered.
+- A pack is never opened and sold loose, so option D is not needed.
+- Tray sweets sold by count (a tray of 10 pieces) use the existing `piece` pack size. No change.
+- ₹ entry is for loose items only. 8 open bills is enough.
+- The weight for an amount is exact to 1 g, rounded down. The shopkeeper uses judgement at the scale.
+
 ### Design (option A)
 
-- **Item.** `loose` joins the allowed pack sizes. A `loose` entry has `price_per_kg_paise` instead of `price_paise`: `{size: "loose", price_per_kg_paise: 80000}` means ₹800 per kg. An item can have packs, loose, or both.
+- **Item.** A loose item has `sold_loose: true` and `price_per_kg_paise` (₹800/kg is `80000`), and no `pack_sizes`. A loose item is sold by weight only. A packed item is unchanged: `sold_loose` is absent or false and it has `pack_sizes` as today. Internally its batches and sale lines use `pack_size: "loose"`, so the existing batch, allocation and stock code keys on `(item_id, "loose")`.
 - **Buy.** A `loose` buy line takes weight in kg in the form (for example 5 or 2.5). The API stores whole grams: `quantity: 5000, quantity_left: 5000`. Cost is per kg: `cost_per_kg_paise`. Packed lines are unchanged.
 - **Batch.** A loose batch looks like a packed batch with `pack_size: "loose"`. Its `quantity` and `quantity_left` are grams. No new table.
 - **Sale line.** `pack_size: "loose"`, `quantity` = grams (integer, 1 to 50,000). Price: `line_total_paise = round_half_up(grams * price_per_kg_paise / 1000)`, using integer maths only. The oldest-batch-first allocation and the conditional decrement run on grams the same way they run on packs.
@@ -45,13 +53,13 @@ So requests 1 and 2 change the data model. Request 3 is a frontend change only.
 
 ### Sale UI for a loose item
 
-- The item shows a "Loose" choice next to its pack sizes, with the price per kg.
+- Tapping a loose item adds a loose line straight away, showing the price per kg. It has no pack choice.
 - Picking it opens a weight field in kg with quick chips: 100 g, 250 g, 500 g, 1 kg.
 - The line shows the weight, the price per kg and the line total.
 
 ## 2. Sell by amount
 
-- **Scope.** Loose lines only. For a packed item, ₹100 cannot be split into packs. The counter picks the pack as today.
+- **Scope.** Loose items only (owner confirmed). For a packed item, ₹100 cannot be split into packs. The counter picks the pack as today.
 - **UI.** The loose line has two linked fields, weight (kg) and amount (₹). Typing one fills the other. A chip row offers ₹50, ₹100, ₹200, ₹500.
 - **What the customer pays.** When the counter types an amount, the customer pays exactly that amount, and the weight is calculated: `grams = floor(amount_paise * 1000 / price_per_kg_paise)`. Rounding down means the shop never gives more than it charges for.
 - **API.** A loose line sends either `quantity` (grams) or `amount_paise`, never both. With `amount_paise`, the backend calculates the grams itself, and `line_total_paise = amount_paise`. The backend is the authority. The UI calculation is only a preview.
@@ -86,7 +94,7 @@ Example: kaju katli loose at ₹800/kg, customer asks for ₹100. `100 * 1000 / 
 ## Change list for the coder agents
 
 **python-coder-agent (backend):**
-- `backend/items.py`: allow `loose` with `price_per_kg_paise`. Validate it the same way as `price_paise`.
+- `backend/items.py`: `sold_loose` flag with `price_per_kg_paise` (1 to `MAX_PRICE_PAISE`), no `pack_sizes` for loose items. The flag cannot change once the item has batches.
 - `backend/purchases.py`: loose buy lines in grams with `cost_per_kg_paise`.
 - `backend/sales.py`: loose lines in grams, or `amount_paise`. Integer price maths with half-up rounding. Allocation is unchanged apart from the unit.
 - `backend/wastage.py` and the stock count: grams for loose batches.
@@ -95,7 +103,7 @@ Example: kaju katli loose at ₹800/kg, customer asks for ₹100. `100 * 1000 / 
 - One throwaway check script per behaviour, under `scripts/`.
 
 **react-coder-agent (frontend):**
-- Items form: a "Sold loose" toggle with a price per kg.
+- Items form: a "Sold loose (by weight)" toggle. On: one price per kg field. Off: pack sizes as today.
 - Buy sheet: weight in kg for loose lines.
 - Sale cart: loose line with linked weight and amount fields and the chips.
 - Stock, wastage, count, alerts and reports: show kg or g for loose batches.
@@ -103,11 +111,6 @@ Example: kaju katli loose at ₹800/kg, customer asks for ₹100. `100 * 1000 / 
 
 Suggested order: backend loose weight and amount first, then the frontend loose UI, then the bill strip. The bill strip does not depend on the backend, so it can run in parallel.
 
-## Open questions for the owner
+## Open question
 
-1. Which items are sold loose? Only some, or every sweet?
-2. Does the shop ever open a pack and sell it loose? If yes, option D is needed later.
-3. Is ₹ entry only for loose items, or should it also suggest packs for packed items?
-4. If a phone reloads, the open bills are lost. Is that acceptable for now?
-5. Is 8 open bills enough, or should the limit be higher?
-6. Should the weight shown for an amount round to the nearest 5 g, to make weighing easier? This doc rounds down to the gram.
+- If a phone reloads, the open bills are lost. Assumed acceptable for now.
