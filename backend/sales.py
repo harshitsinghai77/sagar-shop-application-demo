@@ -38,7 +38,7 @@ def _lines(body: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _charged(entry: dict[str, Any], standard: int) -> int:
-    """SELL-2: the charged price defaults to the standard price. For a loose item it is per kg."""
+    """SELL-2: the charged price defaults to the standard price. For a loose item it is for the item's price_grams."""
     if entry.get("charged_price_paise") is None:
         return standard
     return validate.integer(entry, "charged_price_paise", minimum=0, maximum=items.MAX_PRICE_PAISE)
@@ -72,20 +72,23 @@ def _loose_line(item: dict[str, Any], entry: dict[str, Any], line_no: int) -> di
     by_weight = entry.get("quantity") is not None
     if by_weight == (entry.get("amount_paise") is not None):
         raise _bad("send either quantity (grams) or amount_paise (paise) for a loose item, not both or neither")
-    standard = int(item["price_per_kg_paise"])
+    standard, ref_grams = items.loose_price(item)
     charged = _charged(entry, standard)
     if by_weight:
         grams = validate.integer(entry, "quantity", minimum=1, maximum=MAX_LOOSE_GRAMS)
-        return _record(item, items.LOOSE, line_no, grams, standard, charged, items.money_for(items.LOOSE, grams, charged))
-    amount = validate.integer(entry, "amount_paise", minimum=1, maximum=items.MAX_PRICE_PAISE)
-    if charged == 0:
-        raise _bad("a free loose item can't be sold by amount. Enter a weight instead.")
-    grams = amount * 1000 // charged  # rounded down, so the shop never gives more than it charges for
-    if grams < 1:
-        raise _bad("that amount buys less than 1 g at this price")
-    if grams > MAX_LOOSE_GRAMS:
-        raise _bad(f"that amount buys more than {MAX_LOOSE_GRAMS} g. Split it into two lines.")
-    return _record(item, items.LOOSE, line_no, grams, standard, charged, amount)
+        line = _record(item, items.LOOSE, line_no, grams, standard, charged, items.money_for(items.LOOSE, grams, charged, ref_grams))
+    else:
+        amount = validate.integer(entry, "amount_paise", minimum=1, maximum=items.MAX_PRICE_PAISE)
+        if charged == 0:
+            raise _bad("a free loose item can't be sold by amount. Enter a weight instead.")
+        grams = amount * ref_grams // charged  # rounded down, so the shop never gives more than it charges for
+        if grams < 1:
+            raise _bad("that amount buys less than 1 g at this price")
+        if grams > MAX_LOOSE_GRAMS:
+            raise _bad(f"that amount buys more than {MAX_LOOSE_GRAMS} g. Split it into two lines.")
+        line = _record(item, items.LOOSE, line_no, grams, standard, charged, amount)
+    line["price_grams"] = ref_grams  # the weight the standard and charged prices are for
+    return line
 
 
 def _line(entry: dict[str, Any], line_no: int) -> dict[str, Any]:
@@ -99,8 +102,9 @@ def _line(entry: dict[str, Any], line_no: int) -> dict[str, Any]:
 
 
 def line_discount_paise(line: dict[str, Any]) -> int:
-    """PL-3: standard price minus charged price, never negative, times the quantity sold."""
-    return items.money_for(line["pack_size"], int(line["quantity"]), max(0, int(line["standard_price_paise"]) - int(line["charged_price_paise"])))
+    """PL-3: standard price minus charged price, never negative, times the quantity sold. A loose line's prices are for its price_grams (1000 if missing)."""
+    off = max(0, int(line["standard_price_paise"]) - int(line["charged_price_paise"]))
+    return items.money_for(line["pack_size"], int(line["quantity"]), off, int(line.get("price_grams", items.DEFAULT_PRICE_GRAMS)))
 
 
 def _allocate(lines: list[dict[str, Any]]) -> None:

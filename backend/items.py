@@ -14,7 +14,7 @@ ENTITY = "ITEM"
 # What the UI lists and edits; audit fields (created_*, updated_*) are only read via history.
 LIST_FIELDS = ("id", "name", "category", "shelf_life_days", "pack_sizes", "low_stock_threshold",
                "first_alert_pct", "second_alert_days", "active", "merged_into", "merged_into_name", "version",
-               "sold_loose", "price_per_kg_paise")
+               "sold_loose", "price_paise", "price_grams", "price_per_kg_paise")
 NAME_FIELDS = ("id", "name", "category", "active")
 PACK_SIZES = ("250g", "500g", "1kg", "2kg", "5kg", "piece")
 FIXED_GRAMS = {"250g": 250, "500g": 500, "1kg": 1000, "2kg": 2000, "5kg": 5000}
@@ -22,7 +22,9 @@ MAX_CUSTOM_GRAMS = 50_000  # custom pack weight, 50 kg
 LOOSE = "loose"  # pack_size of loose (sold by weight) items: batch, buy and sale quantities are grams
 MAX_PACKS = 10_000
 MAX_GRAMS = 1_000_000  # per buy or wastage line
-MAX_PRICE_PAISE = 10_000_000  # Rs 1,00,000 per pack or per kg
+MAX_PRICE_PAISE = 10_000_000  # Rs 1,00,000 per pack or per loose price
+DEFAULT_PRICE_GRAMS = 1000  # a loose price is for this weight unless price_grams says otherwise
+MAX_PRICE_GRAMS = 50_000
 SIMILARITY = 0.8
 
 
@@ -50,10 +52,17 @@ def quantity_max(pack_size: str) -> int:
     return MAX_GRAMS if pack_size == LOOSE else MAX_PACKS
 
 
-def money_for(pack_size: str, quantity: int, unit_price_paise: int) -> int:
-    """Paise for quantity packs at a price per pack, or quantity grams at a price per kg (rounded half up)."""
+def loose_price(item: dict[str, Any]) -> tuple[int, int]:
+    """A loose item's price as (paise, grams). Items saved before SELL-8 hold only price_per_kg_paise, which is the price for 1000 g."""
+    if item.get("price_paise") is not None:
+        return int(item["price_paise"]), int(item.get("price_grams", DEFAULT_PRICE_GRAMS))
+    return int(item["price_per_kg_paise"]), DEFAULT_PRICE_GRAMS
+
+
+def money_for(pack_size: str, quantity: int, unit_price_paise: int, price_grams: int = DEFAULT_PRICE_GRAMS) -> int:
+    """Paise for quantity packs at a price per pack, or quantity grams at a price per price_grams (rounded half up)."""
     total = quantity * unit_price_paise
-    return (total + 500) // 1000 if pack_size == LOOSE else total
+    return (2 * total + price_grams) // (2 * price_grams) if pack_size == LOOSE else total
 
 
 def quantity_text(quantity: int, pack_size: str) -> str:
@@ -90,6 +99,21 @@ def _pack_sizes(body: dict[str, Any]) -> list[dict[str, Any]]:
     return sorted(packs, key=lambda p: (p["size"] == "piece", p.get("weight_g", 0)))
 
 
+def _loose_prices(body: dict[str, Any]) -> dict[str, int]:
+    """price_paise per price_grams. price_per_kg_paise is the old input: the same price for 1000 g."""
+    if body.get("price_per_kg_paise") is None:
+        return {
+            "price_paise": validate.integer(body, "price_paise", minimum=1, maximum=MAX_PRICE_PAISE),
+            "price_grams": validate.integer(body, "price_grams", minimum=1, maximum=MAX_PRICE_GRAMS, default=DEFAULT_PRICE_GRAMS),
+        }
+    if body.get("price_paise") is not None or body.get("price_grams") not in (None, DEFAULT_PRICE_GRAMS):
+        raise ApiError(HTTPStatus.BAD_REQUEST, "send price_paise with price_grams, or the old price_per_kg_paise, not both")
+    return {
+        "price_paise": validate.integer(body, "price_per_kg_paise", minimum=1, maximum=MAX_PRICE_PAISE),
+        "price_grams": DEFAULT_PRICE_GRAMS,
+    }
+
+
 def _fields(body: dict[str, Any]) -> dict[str, Any]:
     shelf_life = validate.integer(body, "shelf_life_days", minimum=1, maximum=365)
     loose = validate.boolean(body, "sold_loose", default=False)
@@ -106,11 +130,11 @@ def _fields(body: dict[str, Any]) -> dict[str, Any]:
     }
     if loose:
         if body.get("pack_sizes") not in (None, []):
-            raise ApiError(HTTPStatus.BAD_REQUEST, "a loose item has no pack sizes. Set its price per kg instead.")
-        fields["price_per_kg_paise"] = validate.integer(body, "price_per_kg_paise", minimum=1, maximum=MAX_PRICE_PAISE)
+            raise ApiError(HTTPStatus.BAD_REQUEST, "a loose item has no pack sizes. Set its price instead.")
+        fields.update(_loose_prices(body))
     else:
-        if body.get("price_per_kg_paise") is not None:
-            raise ApiError(HTTPStatus.BAD_REQUEST, "price_per_kg_paise is only for items sold loose")
+        if any(body.get(key) is not None for key in ("price_per_kg_paise", "price_paise", "price_grams")):
+            raise ApiError(HTTPStatus.BAD_REQUEST, "price_paise and price_grams are only for items sold loose. Packed items set a price per pack size.")
         fields["pack_sizes"] = _pack_sizes(body)
     return fields
 
@@ -146,9 +170,20 @@ def active_item(item_id: str) -> dict[str, Any]:
     return item
 
 
+def _listed(item: dict[str, Any]) -> dict[str, Any]:
+    """The list shows a loose price as price_paise and price_grams. price_per_kg_paise stays for the UI, but only when the price is for 1000 g."""
+    row = {key: value for key, value in item.items() if key != "price_per_kg_paise"}
+    if is_loose(item):
+        price, grams = loose_price(item)
+        row.update(price_paise=price, price_grams=grams)
+        if grams == DEFAULT_PRICE_GRAMS:
+            row["price_per_kg_paise"] = price
+    return row
+
+
 def list_items(event: Event) -> Response:
     current_user(event)
-    items = sorted(db.scan_all(ENTITY, LIST_FIELDS), key=lambda i: i["name"].lower())
+    items = sorted((_listed(i) for i in db.scan_all(ENTITY, LIST_FIELDS)), key=lambda i: i["name"].lower())
     return json_response(HTTPStatus.OK, {"items": items, "pack_sizes": PACK_SIZES})
 
 
@@ -190,7 +225,9 @@ def update_item(event: Event) -> Response:
         # Batches and sales of this item already use packs or grams, so the unit cannot change.
         raise ApiError(HTTPStatus.CONFLICT, "This item already has stock, so it can't switch between packs and loose weight.")
     action = db.update_action(old, fields["active"])
-    saved = db.save_with_audit(kind=ENTITY, item={**old, **fields}, old=old, actor=user.username, action=action)
+    record = {**old, **fields}
+    record.pop("price_per_kg_paise", None)  # replaced by price_paise and price_grams
+    saved = db.save_with_audit(kind=ENTITY, item=record, old=old, actor=user.username, action=action)
     return json_response(HTTPStatus.OK, saved)
 
 
