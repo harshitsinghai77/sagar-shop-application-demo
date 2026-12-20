@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api.js'
-import { formatDateTime, formatQty, formatRupees, formatTime, packLabel, PAYMENT_MODE_LABELS } from '../lib/format.js'
+import { formatDateTime, formatQty, formatRupees, formatTime, packLabel, PAYMENT_MODE_LABELS, perWeightText } from '../lib/format.js'
 import History from './History.jsx'
 import { Badge, Button, Notice, Segmented, Sheet, Spinner } from './ui.jsx'
 
@@ -87,11 +87,11 @@ export default function SaleSheet({ id, isOwner, onClose, onChanged }) {
                         <div className="min-w-0">
                           <p className="font-medium">{line.item_name}</p>
                           <p className="mt-0.5 text-sm text-zinc-600">
-                            {packLabel(line.pack_size)} · {line.pack_size === 'loose' ? `${formatQty(line.quantity, 'loose')} at ${formatRupees(line.charged_price_paise)} per kg` : `${line.quantity} × ${formatRupees(line.charged_price_paise)}`}
+                            {packLabel(line.pack_size)} · {line.pack_size === 'loose' ? `${formatQty(line.quantity, 'loose')} at ${formatRupees(line.charged_price_paise)} per ${perWeightText(line.price_grams ?? 1000)}` : `${line.quantity} × ${formatRupees(line.charged_price_paise)}`}
                           </p>
                           {discounted && (
                             <p className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-zinc-500">
-                              Standard <s>{formatRupees(line.standard_price_paise)}</s> per pack <Badge tone="amber">Discount</Badge>
+                              Standard <s>{formatRupees(line.standard_price_paise)}</s> per {line.pack_size === 'loose' ? perWeightText(line.price_grams ?? 1000) : 'pack'} <Badge tone="amber">Discount</Badge>
                             </p>
                           )}
                         </div>
