@@ -21,6 +21,13 @@ def is_sellable(expiry_date: str, day: str) -> bool:
     return expiry_date >= day
 
 
+def _left_fields(batch: dict[str, Any]) -> dict[str, Any]:
+    """Loose batches report grams under grams_left with unit g. Packed batches keep packs_left."""
+    if batch["pack_size"] == items.LOOSE:
+        return {"unit": "g", "grams_left": int(batch["quantity_left"])}
+    return {"packs_left": int(batch["quantity_left"])}
+
+
 def _level(batch: dict[str, Any], item: dict[str, Any], day: str) -> tuple[str | None, int]:
     """The alert level of an open batch (None when no alert) and the days until its expiry date."""
     today_date = date.fromisoformat(day)
@@ -58,7 +65,7 @@ def expiry_alerts(event: Event) -> Response:
                 "vendor_name": batch["vendor_name"],
                 "arrived_at": batch["arrived_at"],
                 "expiry_date": batch["expiry_date"],
-                "packs_left": int(batch["quantity_left"]),
+                **_left_fields(batch),
                 "level": level,
                 "days_left": days_left,
                 "discount_marked": bool(batch.get("discount_marked", False)),

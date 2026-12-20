@@ -12,16 +12,26 @@ from backend.web import ApiError, Event, Response, User, current_user, json_body
 ENTITY = "PURCHASE"
 BATCH = "BATCH"
 MAX_LINES = 40  # DynamoDB allows 100 items per transaction: 3 audit and purchase writes plus 40 batches.
-MAX_QUANTITY = 10_000
-MAX_COST_PAISE = 10_000_000  # Rs 1,00,000 per pack
+MAX_COST_PAISE = 10_000_000  # Rs 1,00,000 per pack or per kg
 MAX_PAST = timedelta(days=60)
 DEFAULT_RANGE_DAYS = 30
 PAYMENT_TYPES = ("on_delivery", "credit")
 PAYMENT_STATUSES = ("paid", "unpaid")
-COST_FIELDS = frozenset({"cost_paise", "line_total_paise", "total_paise", "unpaid_total_paise", "loss_paise"})
+COST_KEYS = ("cost_paise", "cost_per_kg_paise")  # cost_paise per pack, cost_per_kg_paise for loose batches
+COST_FIELDS = frozenset({*COST_KEYS, "line_total_paise", "total_paise", "unpaid_total_paise", "loss_paise"})
 DELETED_MESSAGE = "This buy was deleted, so it can't be changed."
 ALREADY_DELETED_MESSAGE = "This buy was already deleted."
 STOCK_USED_MESSAGE = "Some of this stock was already sold or wasted, so this buy can't be deleted."
+
+
+def cost_key(pack_size: str) -> str:
+    return "cost_per_kg_paise" if pack_size == items.LOOSE else "cost_paise"
+
+
+def unit_cost(batch: dict[str, Any]) -> int:
+    """Cost of one pack, or of one kg for a loose batch, in paise."""
+    return int(batch[cost_key(batch["pack_size"])])
+
 
 
 def for_user(user: User, body: Any) -> Any:
@@ -82,12 +92,12 @@ def _entries(body: dict[str, Any]) -> list[dict[str, Any]]:
 
 def _line(entry: dict[str, Any], line_no: int, arrived_at: str, arrival_date: str, batch_id: str) -> dict[str, Any]:
     item = items.active_item(validate.text(entry, "item_id", max_len=64))
-    sizes = [pack["size"] for pack in item["pack_sizes"]]
     pack_size = entry.get("pack_size")
-    if pack_size not in sizes:
-        raise _bad(f"{item['name']} is sold in {', '.join(sizes)}, not {pack_size}")
-    quantity = validate.integer(entry, "quantity", minimum=1, maximum=MAX_QUANTITY)
-    cost_paise = validate.integer(entry, "cost_paise", minimum=1, maximum=MAX_COST_PAISE)
+    if pack_size not in items.pack_options(item):
+        raise _bad(f"{item['name']} is sold {items.sold_as(item)}, not {pack_size}")
+    quantity = validate.integer(entry, "quantity", minimum=1, maximum=items.quantity_max(pack_size))
+    key = cost_key(pack_size)
+    cost = validate.integer(entry, key, minimum=1, maximum=MAX_COST_PAISE)
     default_expiry = date.fromisoformat(arrival_date) + timedelta(days=int(item["shelf_life_days"]))
     expiry_date = validate.iso_date(entry, "expiry_date", required=False) or default_expiry.isoformat()
     if expiry_date < arrival_date:
@@ -98,8 +108,8 @@ def _line(entry: dict[str, Any], line_no: int, arrived_at: str, arrival_date: st
         "item_name": item["name"],
         "pack_size": pack_size,
         "quantity": quantity,
-        "cost_paise": cost_paise,
-        "line_total_paise": quantity * cost_paise,
+        key: cost,
+        "line_total_paise": items.money_for(pack_size, quantity, cost),
         "expiry_date": expiry_date,
         "batch_id": batch_id,
     }
@@ -119,7 +129,7 @@ def _batch(line: dict[str, Any], head: dict[str, Any]) -> dict[str, Any]:
         "expiry_date": line["expiry_date"],
         "quantity": line["quantity"],
         "quantity_left": line["quantity"],
-        "cost_paise": line["cost_paise"],
+        **{key: line[key] for key in COST_KEYS if key in line},
         "deleted": False,
         "version": 1,
     }
@@ -282,7 +292,5 @@ def list_batches(event: Event) -> Response:
     query = event.get("queryStringParameters") or {}
     item_id = validate.text(query, "item_id", required=False, max_len=64)
     pack_size = validate.text(query, "pack_size", required=False, max_len=10)
-    if pack_size and pack_size not in items.PACK_SIZES:
-        raise _bad(f"pack_size must be one of {', '.join(items.PACK_SIZES)}")
     rows = open_batches(item_id, pack_size)
     return json_response(HTTPStatus.OK, {"batches": [for_user(user, batch) for batch in rows]})

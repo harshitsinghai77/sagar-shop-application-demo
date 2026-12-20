@@ -1,8 +1,11 @@
 """Item master (ITEM-1 to ITEM-5). Stored in the items table, keyed by id."""
 
 import difflib
+from decimal import Decimal
 from http import HTTPStatus
 from typing import Any
+
+from boto3.dynamodb.conditions import Attr
 
 from backend import db, validate
 from backend.web import ApiError, Event, Response, current_user, json_body, json_response, path_param, require_owner
@@ -10,11 +13,56 @@ from backend.web import ApiError, Event, Response, current_user, json_body, json
 ENTITY = "ITEM"
 # What the UI lists and edits; audit fields (created_*, updated_*) are only read via history.
 LIST_FIELDS = ("id", "name", "category", "shelf_life_days", "pack_sizes", "low_stock_threshold",
-               "first_alert_pct", "second_alert_days", "active", "merged_into", "merged_into_name", "version")
+               "first_alert_pct", "second_alert_days", "active", "merged_into", "merged_into_name", "version",
+               "sold_loose", "price_per_kg_paise")
 NAME_FIELDS = ("id", "name", "category", "active")
 PACK_SIZES = ("250g", "500g", "1kg", "2kg", "5kg", "piece")
-MAX_PRICE_PAISE = 10_000_000  # Rs 1,00,000 per pack
+FIXED_GRAMS = {"250g": 250, "500g": 500, "1kg": 1000, "2kg": 2000, "5kg": 5000}
+MAX_CUSTOM_GRAMS = 50_000  # custom pack weight, 50 kg
+LOOSE = "loose"  # pack_size of loose (sold by weight) items: batch, buy and sale quantities are grams
+MAX_PACKS = 10_000
+MAX_GRAMS = 1_000_000  # per buy or wastage line
+MAX_PRICE_PAISE = 10_000_000  # Rs 1,00,000 per pack or per kg
 SIMILARITY = 0.8
+
+
+def weight_label(grams: int) -> str:
+    """The size label of a pack: '750g', '1.2kg', '2kg'."""
+    if grams < 1000:
+        return f"{grams}g"
+    return f"{format(Decimal(grams) / 1000, 'f')}kg"
+
+
+def is_loose(item: dict[str, Any]) -> bool:
+    return bool(item.get("sold_loose"))
+
+
+def pack_options(item: dict[str, Any]) -> list[str]:
+    """The pack_size values a buy or sale line may use for this item."""
+    return [LOOSE] if is_loose(item) else [pack["size"] for pack in item["pack_sizes"]]
+
+
+def sold_as(item: dict[str, Any]) -> str:
+    return "by weight" if is_loose(item) else f"in {', '.join(pack_options(item))}"
+
+
+def quantity_max(pack_size: str) -> int:
+    return MAX_GRAMS if pack_size == LOOSE else MAX_PACKS
+
+
+def money_for(pack_size: str, quantity: int, unit_price_paise: int) -> int:
+    """Paise for quantity packs at a price per pack, or quantity grams at a price per kg (rounded half up)."""
+    total = quantity * unit_price_paise
+    return (total + 500) // 1000 if pack_size == LOOSE else total
+
+
+def quantity_text(quantity: int, pack_size: str) -> str:
+    """'3 packs', '750 g' or '3.25 kg' for a quantity in the batch's unit."""
+    if pack_size != LOOSE:
+        return f"{quantity} {'pack' if quantity == 1 else 'packs'}"
+    if quantity < 1000:
+        return f"{quantity} g"
+    return f"{format(Decimal(quantity) / 1000, 'f')} kg"
 
 
 def _pack_sizes(body: dict[str, Any]) -> list[dict[str, Any]]:
@@ -26,29 +74,46 @@ def _pack_sizes(body: dict[str, Any]) -> list[dict[str, Any]]:
     for entry in raw:
         if not isinstance(entry, dict):
             raise ApiError(HTTPStatus.BAD_REQUEST, "each pack size needs a size and a price")
-        size = entry.get("size")
-        if size not in PACK_SIZES:
-            raise ApiError(HTTPStatus.BAD_REQUEST, f"pack size must be one of {', '.join(PACK_SIZES)}")
+        if entry.get("weight_g") is not None:
+            grams: int | None = validate.integer(entry, "weight_g", minimum=1, maximum=MAX_CUSTOM_GRAMS)
+            size = weight_label(grams)
+        else:
+            size = entry.get("size")
+            if size not in PACK_SIZES:
+                raise ApiError(HTTPStatus.BAD_REQUEST, f"pack size must be one of {', '.join(PACK_SIZES)}, or a weight_g")
+            grams = FIXED_GRAMS.get(size)
         if size in seen:
             raise ApiError(HTTPStatus.BAD_REQUEST, f"pack size {size} is listed twice")
         seen.add(size)
-        packs.append({"size": size, "price_paise": validate.integer(entry, "price_paise", minimum=1, maximum=MAX_PRICE_PAISE)})
-    return sorted(packs, key=lambda p: PACK_SIZES.index(p["size"]))
+        price = validate.integer(entry, "price_paise", minimum=1, maximum=MAX_PRICE_PAISE)
+        packs.append({"size": size, "price_paise": price, **({"weight_g": grams} if grams else {})})
+    return sorted(packs, key=lambda p: (p["size"] == "piece", p.get("weight_g", 0)))
 
 
 def _fields(body: dict[str, Any]) -> dict[str, Any]:
     shelf_life = validate.integer(body, "shelf_life_days", minimum=1, maximum=365)
-    return {
+    loose = validate.boolean(body, "sold_loose", default=False)
+    fields = {
         "name": validate.text(body, "name", max_len=60),
         "category": validate.text(body, "category", max_len=40),
         "shelf_life_days": shelf_life,
-        "pack_sizes": _pack_sizes(body),
         "low_stock_threshold": validate.integer(body, "low_stock_threshold", minimum=0, maximum=10_000, default=0),
         # EXP-2: first alert at this % of shelf life, second alert this many days before expiry.
         "first_alert_pct": validate.integer(body, "first_alert_pct", minimum=1, maximum=99, default=50),
         "second_alert_days": validate.integer(body, "second_alert_days", minimum=0, maximum=shelf_life, default=min(1, shelf_life)),
         "active": validate.boolean(body, "active", default=True),
+        "sold_loose": loose,
     }
+    if loose:
+        if body.get("pack_sizes") not in (None, []):
+            raise ApiError(HTTPStatus.BAD_REQUEST, "a loose item has no pack sizes. Set its price per kg instead.")
+        fields["price_per_kg_paise"] = validate.integer(body, "price_per_kg_paise", minimum=1, maximum=MAX_PRICE_PAISE)
+    else:
+        if body.get("price_per_kg_paise") is not None:
+            raise ApiError(HTTPStatus.BAD_REQUEST, "price_per_kg_paise is only for items sold loose")
+        fields["pack_sizes"] = _pack_sizes(body)
+    return fields
+
 
 
 def _check_name(name: str, others: list[dict[str, Any]], confirm_similar: bool) -> None:
@@ -119,6 +184,11 @@ def update_item(event: Event) -> Response:
     if validate.normalize_name(fields["name"]) != validate.normalize_name(old["name"]):
         others = [i for i in db.scan_all(ENTITY, NAME_FIELDS) if i["id"] != old["id"]]
         _check_name(fields["name"], others, body.get("confirm_similar") is True)
+    if fields["sold_loose"] != is_loose(old) and db.scan_all(
+        "BATCH", fields=("id",), condition=Attr("item_id").eq(old["id"])
+    ):
+        # Batches and sales of this item already use packs or grams, so the unit cannot change.
+        raise ApiError(HTTPStatus.CONFLICT, "This item already has stock, so it can't switch between packs and loose weight.")
     action = db.update_action(old, fields["active"])
     saved = db.save_with_audit(kind=ENTITY, item={**old, **fields}, old=old, actor=user.username, action=action)
     return json_response(HTTPStatus.OK, saved)
