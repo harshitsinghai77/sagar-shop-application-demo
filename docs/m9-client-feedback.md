@@ -57,6 +57,15 @@ So requests 1 and 2 change the data model. Request 3 is a frontend change only.
 - Picking it opens a weight field in kg with quick chips: 100 g, 250 g, 500 g, 1 kg.
 - The line shows the weight, the price per kg and the line total.
 
+## 1b. Custom pack weights for packed items (SELL-8)
+
+Owner: some packed items come in packs that are not 250g, 500g or 1kg, such as 1.2 kg, 1.5 kg or 0.75 kg.
+
+- When the owner registers a packed item, each pack size is either one of the fixed choices (`250g`, `500g`, `1kg`, `2kg`, `5kg`, `piece`) or a custom weight typed as a number in kg (numeric only, more than 0, at most 50, up to 3 decimals).
+- The API takes the custom weight as integer grams (`weight_g`) and stores a normalised `size` label: whole kg as `"2kg"`, 1 kg or more as kg without trailing zeros (`"1.2kg"`, `"1.25kg"`), under 1 kg as grams (`"750g"`). A custom 1 kg is stored as `"1kg"`, the same as the fixed choice. Duplicate sizes on one item are rejected.
+- It is still a pack: stock, buys and sales count whole packs at a price per pack. Batches and sale lines key on the `size` label as today, so there is no migration.
+- Pack sizes sort by weight, with `piece` last.
+
 ## 2. Sell by amount
 
 - **Scope.** Loose items only (owner confirmed). For a packed item, ₹100 cannot be split into packs. The counter picks the pack as today.
@@ -113,4 +122,4 @@ Suggested order: backend loose weight and amount first, then the frontend loose 
 
 ## Open question
 
-- If a phone reloads, the open bills are lost. Assumed acceptable for now.
+- None. Losing open bills on a reload is accepted by the owner.
