@@ -286,12 +286,15 @@ def stock(event: Event) -> Response:
     )
     packs: Counter[tuple[str, str]] = Counter()
     expired: Counter[tuple[str, str]] = Counter()
-    per_item: Counter[str] = Counter()  # sellable packs or grams; an item is either packed or loose, so one unit each
+    per_item: Counter[str] = Counter()  # sellable packs per item: the low alert counts packs only
+    in_stock: set[str] = set()  # items with any sellable packs or grams: only these are not out
     for row in rows:
         key, left = (row["item_id"], row["pack_size"]), int(row["quantity_left"])
         if expiry.is_sellable(row["expiry_date"], day):
             packs[key] += left
-            per_item[row["item_id"]] += left
+            in_stock.add(row["item_id"])
+            if row["pack_size"] != items.LOOSE:
+                per_item[row["item_id"]] += left
         else:
             expired[key] += left
     body = []
@@ -301,10 +304,9 @@ def stock(event: Event) -> Response:
         else:
             body.append({"item_id": i, "pack_size": p, "packs_left": packs[(i, p)], "expired_packs": expired[(i, p)]})
     low = []
-    for item in db.scan_all(items.ENTITY, fields=("id", "active", "low_stock_threshold", "sold_loose")):
+    for item in db.scan_all(items.ENTITY, fields=("id", "active", "low_stock_threshold")):
         left, threshold = per_item[item["id"]], int(item["low_stock_threshold"])
-        # Threshold 0 means no low alert, but out of stock always shows. Loose items have no low alert: thresholds count packs.
-        # Merged items are inactive, so active drops them.
-        if item["active"] and (left == 0 or (threshold and not items.is_loose(item) and left <= threshold)):
+        # Threshold 0 means no low alert, but out of stock always shows. Merged items are inactive, so active drops them.
+        if item["active"] and (item["id"] not in in_stock or (threshold and 0 < left <= threshold)):
             low.append(item["id"])
     return json_response(HTTPStatus.OK, {"stock": body, "low": sorted(low)})

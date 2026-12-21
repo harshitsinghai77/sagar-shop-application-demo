@@ -5,8 +5,6 @@ from decimal import Decimal
 from http import HTTPStatus
 from typing import Any
 
-from boto3.dynamodb.conditions import Attr
-
 from backend import db, validate
 from backend.web import ApiError, Event, Response, current_user, json_body, json_response, path_param, require_owner
 
@@ -14,7 +12,8 @@ ENTITY = "ITEM"
 # What the UI lists and edits; audit fields (created_*, updated_*) are only read via history.
 LIST_FIELDS = ("id", "name", "category", "shelf_life_days", "pack_sizes", "low_stock_threshold",
                "first_alert_pct", "second_alert_days", "active", "merged_into", "merged_into_name", "version",
-               "sold_loose", "price_paise", "price_grams", "price_per_kg_paise")
+               "price_paise", "price_grams", "price_per_kg_paise")
+PRICE_KEYS = ("sold_loose", "price_paise", "price_grams", "price_per_kg_paise")  # replaced on every save, so a removed weight price is dropped
 NAME_FIELDS = ("id", "name", "category", "active")
 PACK_SIZES = ("250g", "500g", "1kg", "2kg", "5kg", "piece")
 FIXED_GRAMS = {"250g": 250, "500g": 500, "1kg": 1000, "2kg": 2000, "5kg": 5000}
@@ -35,28 +34,38 @@ def weight_label(grams: int) -> str:
     return f"{format(Decimal(grams) / 1000, 'f')}kg"
 
 
+def loose_price(item: dict[str, Any]) -> tuple[int, int] | None:
+    """An item's weight price as (paise, grams), or None. Items saved before SELL-8 hold only price_per_kg_paise, the price for 1000 g."""
+    if item.get("price_paise") is not None:
+        return int(item["price_paise"]), int(item.get("price_grams", DEFAULT_PRICE_GRAMS))
+    if item.get("price_per_kg_paise") is not None:
+        return int(item["price_per_kg_paise"]), DEFAULT_PRICE_GRAMS
+    return None
+
+
 def is_loose(item: dict[str, Any]) -> bool:
-    return bool(item.get("sold_loose"))
+    """True when the item sells by weight: it has a weight price."""
+    return loose_price(item) is not None
+
+
+def pack_names(item: dict[str, Any]) -> list[str]:
+    return [pack["size"] for pack in item.get("pack_sizes") or []]
 
 
 def pack_options(item: dict[str, Any]) -> list[str]:
-    """The pack_size values a buy or sale line may use for this item."""
-    return [LOOSE] if is_loose(item) else [pack["size"] for pack in item["pack_sizes"]]
+    """The pack_size values a buy or sale line may use: the pack sizes, plus loose when the item has a weight price."""
+    return [*pack_names(item), LOOSE] if is_loose(item) else pack_names(item)
 
 
 def sold_as(item: dict[str, Any]) -> str:
-    return "by weight" if is_loose(item) else f"in {', '.join(pack_options(item))}"
+    packs, weight = pack_names(item), is_loose(item)
+    if packs and weight:
+        return f"in {', '.join(packs)} or by weight"
+    return "by weight" if weight else f"in {', '.join(packs)}"
 
 
 def quantity_max(pack_size: str) -> int:
     return MAX_GRAMS if pack_size == LOOSE else MAX_PACKS
-
-
-def loose_price(item: dict[str, Any]) -> tuple[int, int]:
-    """A loose item's price as (paise, grams). Items saved before SELL-8 hold only price_per_kg_paise, which is the price for 1000 g."""
-    if item.get("price_paise") is not None:
-        return int(item["price_paise"]), int(item.get("price_grams", DEFAULT_PRICE_GRAMS))
-    return int(item["price_per_kg_paise"]), DEFAULT_PRICE_GRAMS
 
 
 def money_for(pack_size: str, quantity: int, unit_price_paise: int, price_grams: int = DEFAULT_PRICE_GRAMS) -> int:
@@ -75,9 +84,9 @@ def quantity_text(quantity: int, pack_size: str) -> str:
 
 
 def _pack_sizes(body: dict[str, Any]) -> list[dict[str, Any]]:
-    raw = body.get("pack_sizes")
-    if not isinstance(raw, list) or not raw:
-        raise ApiError(HTTPStatus.BAD_REQUEST, "add at least one pack size with a price")
+    raw = body.get("pack_sizes") or []
+    if not isinstance(raw, list):
+        raise ApiError(HTTPStatus.BAD_REQUEST, "pack sizes must be a list")
     seen: set[str] = set()
     packs = []
     for entry in raw:
@@ -99,24 +108,24 @@ def _pack_sizes(body: dict[str, Any]) -> list[dict[str, Any]]:
     return sorted(packs, key=lambda p: (p["size"] == "piece", p.get("weight_g", 0)))
 
 
-def _loose_prices(body: dict[str, Any]) -> dict[str, int]:
-    """price_paise per price_grams. price_per_kg_paise is the old input: the same price for 1000 g."""
-    if body.get("price_per_kg_paise") is None:
-        return {
-            "price_paise": validate.integer(body, "price_paise", minimum=1, maximum=MAX_PRICE_PAISE),
-            "price_grams": validate.integer(body, "price_grams", minimum=1, maximum=MAX_PRICE_GRAMS, default=DEFAULT_PRICE_GRAMS),
-        }
-    if body.get("price_paise") is not None or body.get("price_grams") not in (None, DEFAULT_PRICE_GRAMS):
-        raise ApiError(HTTPStatus.BAD_REQUEST, "send price_paise with price_grams, or the old price_per_kg_paise, not both")
+def _weight_price(body: dict[str, Any]) -> dict[str, int]:
+    """Optional price for a weight: price_paise per price_grams. price_per_kg_paise is the old input: the same price for 1000 g."""
+    if body.get("price_per_kg_paise") is not None:
+        if body.get("price_paise") is not None or body.get("price_grams") not in (None, DEFAULT_PRICE_GRAMS):
+            raise ApiError(HTTPStatus.BAD_REQUEST, "send price_paise with price_grams, or the old price_per_kg_paise, not both")
+        return {"price_paise": validate.integer(body, "price_per_kg_paise", minimum=1, maximum=MAX_PRICE_PAISE), "price_grams": DEFAULT_PRICE_GRAMS}
+    if body.get("price_paise") is None:
+        if body.get("price_grams") is not None:
+            raise ApiError(HTTPStatus.BAD_REQUEST, "send price_paise with price_grams")
+        return {}
     return {
-        "price_paise": validate.integer(body, "price_per_kg_paise", minimum=1, maximum=MAX_PRICE_PAISE),
-        "price_grams": DEFAULT_PRICE_GRAMS,
+        "price_paise": validate.integer(body, "price_paise", minimum=1, maximum=MAX_PRICE_PAISE),
+        "price_grams": validate.integer(body, "price_grams", minimum=1, maximum=MAX_PRICE_GRAMS, default=DEFAULT_PRICE_GRAMS),
     }
 
 
 def _fields(body: dict[str, Any]) -> dict[str, Any]:
     shelf_life = validate.integer(body, "shelf_life_days", minimum=1, maximum=365)
-    loose = validate.boolean(body, "sold_loose", default=False)
     fields = {
         "name": validate.text(body, "name", max_len=60),
         "category": validate.text(body, "category", max_len=40),
@@ -126,16 +135,11 @@ def _fields(body: dict[str, Any]) -> dict[str, Any]:
         "first_alert_pct": validate.integer(body, "first_alert_pct", minimum=1, maximum=99, default=50),
         "second_alert_days": validate.integer(body, "second_alert_days", minimum=0, maximum=shelf_life, default=min(1, shelf_life)),
         "active": validate.boolean(body, "active", default=True),
-        "sold_loose": loose,
+        "pack_sizes": _pack_sizes(body),
+        **_weight_price(body),
     }
-    if loose:
-        if body.get("pack_sizes") not in (None, []):
-            raise ApiError(HTTPStatus.BAD_REQUEST, "a loose item has no pack sizes. Set its price instead.")
-        fields.update(_loose_prices(body))
-    else:
-        if any(body.get(key) is not None for key in ("price_per_kg_paise", "price_paise", "price_grams")):
-            raise ApiError(HTTPStatus.BAD_REQUEST, "price_paise and price_grams are only for items sold loose. Packed items set a price per pack size.")
-        fields["pack_sizes"] = _pack_sizes(body)
+    if not fields["pack_sizes"] and "price_paise" not in fields:
+        raise ApiError(HTTPStatus.BAD_REQUEST, "Add a pack price or a price for any weight.")
     return fields
 
 
@@ -171,13 +175,14 @@ def active_item(item_id: str) -> dict[str, Any]:
 
 
 def _listed(item: dict[str, Any]) -> dict[str, Any]:
-    """The list shows a loose price as price_paise and price_grams. price_per_kg_paise stays for the UI, but only when the price is for 1000 g."""
+    """The list shows a weight price as price_paise and price_grams. price_per_kg_paise stays for the UI, but only when the price is for 1000 g."""
     row = {key: value for key, value in item.items() if key != "price_per_kg_paise"}
-    if is_loose(item):
-        price, grams = loose_price(item)
-        row.update(price_paise=price, price_grams=grams)
+    row["sold_loose"] = is_loose(item)  # the UI still branches on this; it means the item has a weight price
+    if (price := loose_price(item)) is not None:
+        paise, grams = price
+        row.update(price_paise=paise, price_grams=grams)
         if grams == DEFAULT_PRICE_GRAMS:
-            row["price_per_kg_paise"] = price
+            row["price_per_kg_paise"] = paise
     return row
 
 
@@ -219,14 +224,8 @@ def update_item(event: Event) -> Response:
     if validate.normalize_name(fields["name"]) != validate.normalize_name(old["name"]):
         others = [i for i in db.scan_all(ENTITY, NAME_FIELDS) if i["id"] != old["id"]]
         _check_name(fields["name"], others, body.get("confirm_similar") is True)
-    if fields["sold_loose"] != is_loose(old) and db.scan_all(
-        "BATCH", fields=("id",), condition=Attr("item_id").eq(old["id"])
-    ):
-        # Batches and sales of this item already use packs or grams, so the unit cannot change.
-        raise ApiError(HTTPStatus.CONFLICT, "This item already has stock, so it can't switch between packs and loose weight.")
     action = db.update_action(old, fields["active"])
-    record = {**old, **fields}
-    record.pop("price_per_kg_paise", None)  # replaced by price_paise and price_grams
+    record = {**{key: value for key, value in old.items() if key not in PRICE_KEYS}, **fields}
     saved = db.save_with_audit(kind=ENTITY, item=record, old=old, actor=user.username, action=action)
     return json_response(HTTPStatus.OK, saved)
 
