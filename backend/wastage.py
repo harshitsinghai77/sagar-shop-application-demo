@@ -6,7 +6,7 @@ from typing import Any
 
 from boto3.dynamodb.conditions import Attr
 
-from backend import db, purchases, sales, validate
+from backend import db, items, purchases, sales, validate
 from backend.web import ApiError, Event, Response, User, current_user, json_body, json_response, path_param, require_owner
 
 ENTITY = "WASTE"
@@ -29,9 +29,9 @@ def _live_batch(batch_id: str) -> dict[str, Any]:
     return batch
 
 
-def _count_difference(body: dict[str, Any], left: int) -> int:
+def _count_difference(body: dict[str, Any], left: int, pack_size: str) -> int:
     """WASTE-5 / STOCK-3: the packs wasted are the packs left minus the packs counted."""
-    counted = validate.integer(body, "counted", minimum=0, maximum=purchases.MAX_QUANTITY)
+    counted = validate.integer(body, "counted", minimum=0, maximum=items.quantity_max(pack_size))
     if counted > left:
         raise _bad("The count is higher than the stock. Enter a buy to add stock.")
     if counted == left:
@@ -40,11 +40,16 @@ def _count_difference(body: dict[str, Any], left: int) -> int:
 
 
 def _totals(user: User, rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Packs and grams are never added together: loose batches count in grams."""
     live = [row for row in rows if not row["deleted"]]
+    packed = [row for row in live if row["pack_size"] != items.LOOSE]
+    loose = [row for row in live if row["pack_size"] == items.LOOSE]
     totals: dict[str, Any] = {
         "count": len(live),
-        "packs": sum(int(row["quantity"]) for row in live),
-        "by_reason": {reason: sum(int(r["quantity"]) for r in live if r["reason"] == reason) for reason in REASONS},
+        "packs": sum(int(row["quantity"]) for row in packed),
+        "grams": sum(int(row["quantity"]) for row in loose),
+        "by_reason": {reason: sum(int(r["quantity"]) for r in packed if r["reason"] == reason) for reason in REASONS},
+        "grams_by_reason": {reason: sum(int(r["quantity"]) for r in loose if r["reason"] == reason) for reason in REASONS},
     }
     if user.is_owner:
         totals["loss_paise"] = sum(int(row["loss_paise"]) for row in live)
@@ -68,28 +73,28 @@ def create_wastage(event: Event) -> Response:
     wasted_at = validate.moment(body, "wasted_at", max_past=MAX_WASTED_AT_AGE)
     batch = _live_batch(validate.text(body, "batch_id", max_len=64))
     left = int(batch["quantity_left"])
+    pack_size = batch["pack_size"]
     if reason == COUNT_REASON:
-        quantity = _count_difference(body, left)
+        quantity = _count_difference(body, left, pack_size)
     else:
-        quantity = validate.integer(body, "quantity", minimum=1, maximum=purchases.MAX_QUANTITY)
+        quantity = validate.integer(body, "quantity", minimum=1, maximum=items.quantity_max(pack_size))
     if quantity > left:
-        noun = "pack" if left == 1 else "packs"
-        raise ApiError(HTTPStatus.CONFLICT, f"Only {left} {noun} left in this batch.")
-    cost = int(batch["cost_paise"])
+        raise ApiError(HTTPStatus.CONFLICT, f"Only {items.quantity_text(left, pack_size)} left in this batch.")
+    unit_cost = purchases.unit_cost(batch)
     entry = {
         "id": db.new_id(),
         "batch_id": batch["id"],
         "item_id": batch["item_id"],
         "item_name": batch["item_name"],
-        "pack_size": batch["pack_size"],
+        "pack_size": pack_size,
         "vendor_id": batch["vendor_id"],
         "vendor_name": batch["vendor_name"],
         "purchase_id": batch["purchase_id"],
         "quantity": quantity,
         "reason": reason,
         "note": note,
-        "cost_paise": cost,
-        "loss_paise": quantity * cost,
+        purchases.cost_key(pack_size): unit_cost,
+        "loss_paise": items.money_for(pack_size, quantity, unit_cost),
         "wasted_at": wasted_at,
         "wasted_date": db.ist_date(wasted_at),
         "deleted": False,

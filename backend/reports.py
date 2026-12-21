@@ -7,9 +7,10 @@ from typing import Any
 from boto3.dynamodb.conditions import Attr
 
 from backend import complaints, db, purchases, sales, validate, wastage
+from backend.items import LOOSE, money_for
 from backend.web import Event, Response, current_user, json_response, require_owner
 
-BATCH_FIELDS = ("id", "cost_paise", "quantity", "arrived_at", "deleted", "vendor_id", "vendor_name")
+BATCH_FIELDS = ("id", "pack_size", "cost_paise", "cost_per_kg_paise", "quantity", "arrived_at", "deleted", "vendor_id", "vendor_name")
 DAY_KEYS = ("sales_paise", "cogs_paise", "wastage_paise", "discount_paise", "sale_count")
 
 
@@ -25,18 +26,19 @@ def _report(start: str, end: str) -> dict[str, Any]:
     complaint_rows = db.scan_all(complaints.ENTITY, condition=Attr("purchase_date").between(start, end))
     batch_rows = db.scan_all(purchases.BATCH, fields=BATCH_FIELDS)
 
-    costs = {batch["id"]: int(batch["cost_paise"]) for batch in batch_rows}
+    unit_costs = {batch["id"]: purchases.unit_cost(batch) for batch in batch_rows}
     days = {day: dict.fromkeys(DAY_KEYS, 0) for day in _days(start, end)}
     items: dict[str, dict[str, Any]] = {}
     vendors: dict[str, dict[str, Any]] = {}
     modes = dict.fromkeys(sales.PAYMENT_MODES, 0)
-    reasons = {reason: {"packs": 0, "loss_paise": 0} for reason in wastage.REASONS}
+    reasons = {reason: {"packs": 0, "grams": 0, "loss_paise": 0} for reason in wastage.REASONS}
 
     for batch in batch_rows:
         if not batch["deleted"] and start <= db.ist_date(batch["arrived_at"]) <= end:
-            _vendor(vendors, batch)["packs_bought"] += int(batch["quantity"])
+            key = "grams_bought" if batch["pack_size"] == LOOSE else "packs_bought"
+            _vendor(vendors, batch)[key] += int(batch["quantity"])
     for sale in sale_rows:
-        _add_sale(sale, costs, days, items, modes)
+        _add_sale(sale, unit_costs, days, items, modes)
     for entry in waste_rows:
         _add_waste(entry, days, items, vendors, reasons)
     for complaint in complaint_rows:
@@ -61,26 +63,25 @@ def _days(start: str, end: str) -> list[str]:
     return [(first + timedelta(days=n)).isoformat() for n in range((date.fromisoformat(end) - first).days + 1)]
 
 
-def _line_cost(line: dict[str, Any], costs: dict[str, int]) -> int:
-    return sum(int(a["quantity"]) * costs[a["batch_id"]] for a in line["allocations"])
-
-
-def _line_discount(line: dict[str, Any]) -> int:
-    """PL-3: standard price minus charged price, never negative."""
-    return max(0, int(line["standard_price_paise"]) - int(line["charged_price_paise"])) * int(line["quantity"])
+def _line_cost(line: dict[str, Any], unit_costs: dict[str, int]) -> int:
+    return sum(money_for(line["pack_size"], int(a["quantity"]), unit_costs[a["batch_id"]]) for a in line["allocations"])
 
 
 def _item(items: dict[str, dict[str, Any]], row: dict[str, Any]) -> dict[str, Any]:
+    """Packs and grams are kept apart: a loose item only fills the grams fields, a packed item only the packs fields."""
     return items.setdefault(
         row["item_id"],
         {
             "item_name": row["item_name"],
+            "unit": "g" if row["pack_size"] == LOOSE else "pack",
             "packs_sold": 0,
+            "grams_sold": 0,
             "sales_paise": 0,
             "cogs_paise": 0,
             "discount_paise": 0,
             "discount_lines": 0,
             "wastage_packs": 0,
+            "wastage_grams": 0,
             "wastage_paise": 0,
         },
     )
@@ -89,11 +90,19 @@ def _item(items: dict[str, dict[str, Any]], row: dict[str, Any]) -> dict[str, An
 def _vendor(vendors: dict[str, dict[str, Any]], row: dict[str, Any]) -> dict[str, Any]:
     return vendors.setdefault(
         row["vendor_id"],
-        {"vendor_name": row["vendor_name"], "packs_bought": 0, "wastage_packs": 0, "wastage_paise": 0, "complaints": 0},
+        {
+            "vendor_name": row["vendor_name"],
+            "packs_bought": 0,
+            "grams_bought": 0,
+            "wastage_packs": 0,
+            "wastage_grams": 0,
+            "wastage_paise": 0,
+            "complaints": 0,
+        },
     )
 
 
-def _add_sale(sale: dict[str, Any], costs: dict[str, int], days: dict[str, dict[str, int]], items: dict, modes: dict) -> None:
+def _add_sale(sale: dict[str, Any], unit_costs: dict[str, int], days: dict[str, dict[str, int]], items: dict, modes: dict) -> None:
     day = days[sale["sale_date"]]
     total = int(sale["total_paise"])
     day["sale_count"] += 1
@@ -102,9 +111,10 @@ def _add_sale(sale: dict[str, Any], costs: dict[str, int], days: dict[str, dict[
     modes[sale["payment_mode"]] += total
     for line in sale["lines"]:
         item = _item(items, line)
-        cogs = _line_cost(line, costs)
-        discount = _line_discount(line)
-        item["packs_sold"] += int(line["quantity"])
+        cogs = _line_cost(line, unit_costs)
+        discount = sales.line_discount_paise(line)
+        field = "grams_sold" if line["pack_size"] == LOOSE else "packs_sold"
+        item[field] += int(line["quantity"])
         item["sales_paise"] += int(line["line_total_paise"])
         item["cogs_paise"] += cogs
         day["cogs_paise"] += cogs
@@ -114,15 +124,17 @@ def _add_sale(sale: dict[str, Any], costs: dict[str, int], days: dict[str, dict[
 
 
 def _add_waste(entry: dict[str, Any], days: dict[str, dict[str, int]], items: dict, vendors: dict, reasons: dict) -> None:
-    packs, loss = int(entry["quantity"]), int(entry["loss_paise"])
+    quantity, loss = int(entry["quantity"]), int(entry["loss_paise"])
+    loose = entry["pack_size"] == LOOSE
+    unit = "grams" if loose else "packs"
     days[entry["wasted_date"]]["wastage_paise"] += loss
     item = _item(items, entry)
-    item["wastage_packs"] += packs
+    item[f"wastage_{unit}"] += quantity
     item["wastage_paise"] += loss
-    reasons[entry["reason"]]["packs"] += packs
+    reasons[entry["reason"]][unit] += quantity
     reasons[entry["reason"]]["loss_paise"] += loss
     vendor = _vendor(vendors, entry)
-    vendor["wastage_packs"] += packs
+    vendor[f"wastage_{unit}"] += quantity
     vendor["wastage_paise"] += loss
 
 
@@ -150,6 +162,7 @@ def _summary(days: dict[str, dict[str, int]], items: dict[str, dict[str, Any]]) 
         "discount_paise": total["discount_paise"],
         "sale_count": total["sale_count"],
         "packs_sold": sum(item["packs_sold"] for item in items.values()),
+        "grams_sold": sum(item["grams_sold"] for item in items.values()),
     }
 
 
@@ -159,12 +172,15 @@ def _item_rows(items: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
         {
             "item_id": item_id,
             "item_name": item["item_name"],
+            "unit": item["unit"],
             "packs_sold": item["packs_sold"],
+            "grams_sold": item["grams_sold"],
             "sales_paise": item["sales_paise"],
             "cogs_paise": item["cogs_paise"],
             "profit_paise": item["sales_paise"] - item["cogs_paise"] - item["wastage_paise"],
             "discount_paise": item["discount_paise"],
             "wastage_packs": item["wastage_packs"],
+            "wastage_grams": item["wastage_grams"],
             "wastage_paise": item["wastage_paise"],
         }
         for item_id, item in items.items()
@@ -188,17 +204,24 @@ def _discounts(items: dict[str, dict[str, Any]]) -> dict[str, Any]:
 
 
 def _vendor_rows(vendors: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
-    """AN-4: wastage % is wastage packs over packs bought, 0 when nothing was bought."""
+    """AN-4: wastage % is wastage over bought, in packs and in grams separately. 0 when nothing was bought."""
     rows = [
         {
             "vendor_id": vendor_id,
             "vendor_name": vendor["vendor_name"],
             "packs_bought": vendor["packs_bought"],
+            "grams_bought": vendor["grams_bought"],
             "wastage_packs": vendor["wastage_packs"],
+            "wastage_grams": vendor["wastage_grams"],
             "wastage_paise": vendor["wastage_paise"],
-            "wastage_pct": round(vendor["wastage_packs"] * 100 / vendor["packs_bought"], 1) if vendor["packs_bought"] else 0.0,
+            "wastage_pct": _pct(vendor["wastage_packs"], vendor["packs_bought"]),
+            "wastage_grams_pct": _pct(vendor["wastage_grams"], vendor["grams_bought"]),
             "complaints": vendor["complaints"],
         }
         for vendor_id, vendor in vendors.items()
     ]
     return sorted(rows, key=lambda row: row["vendor_name"])
+
+
+def _pct(wasted: int, bought: int) -> float:
+    return round(wasted * 100 / bought, 1) if bought else 0.0

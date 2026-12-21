@@ -3,10 +3,11 @@ import { api, ApiError } from '../api.js'
 import Combobox, { normalize } from './Combobox.jsx'
 import { PlusIcon, XIcon } from './icons.jsx'
 import { Button, Field, Input, Notice, Segmented, Sheet, Toggle } from './ui.jsx'
-import { addDays, formatRupees, istToUtcIso, PACK_LABELS, todayIST, toPaise, utcIsoToIst } from '../lib/format.js'
+import { addDays, formatRupees, istToUtcIso, packLabel, paiseForGrams, parseKg, sellSizes, todayIST, toPaise, utcIsoToIst } from '../lib/format.js'
 
 const MAX_LINES = 40
 const MAX_QTY = 10000
+const MAX_GRAMS = 1_000_000 // loose weight per buy line (1,000 kg), server limit
 const MAX_PAISE = 10000000 // cost per pack, 1 to 1,00,000 rupees
 const MAX_BILL = 40
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -18,10 +19,10 @@ const newLine = () => ({ key: ++lineCounter, itemText: '', packSize: '', quantit
 /** Exact (ignoring case and spaces) match of typed text to a list option. The list is only the master data, so no free text gets through. */
 const exactOption = (options, text) => options.find((o) => normalize(o.label) === normalize(text))
 
-/** A single pack size is always used. Otherwise the picked one counts only if the item still has it. */
+/** A single choice is always used. Otherwise the picked one counts only if the item still has it. The weight choice is 'loose'. */
 function packOf(item, line) {
-  const sizes = item.pack_sizes.map((p) => p.size)
-  return sizes.length === 1 ? sizes[0] : sizes.includes(line.packSize) ? line.packSize : ''
+  const choices = sellSizes(item)
+  return choices.length === 1 ? choices[0] : choices.includes(line.packSize) ? line.packSize : ''
 }
 
 /** Expiry defaults to arrival date plus shelf life until the user types a date. */
@@ -38,21 +39,30 @@ function arrivalError(date, time) {
 
 function lineErrors(line, item, arrivalDate) {
   const e = {}
+  const pack = item ? packOf(item, line) : ''
   if (!item) e.item = 'Pick an item from the list'
-  else if (!packOf(item, line)) e.pack = 'Choose a pack size'
-  const quantity = Number(line.quantity)
-  if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_QTY) e.quantity = `Enter a whole number from 1 to ${MAX_QTY}`
+  else if (!pack) e.pack = 'Choose a pack size'
+  if (pack === 'loose') {
+    if (!parseKg(line.quantity) || parseKg(line.quantity) > MAX_GRAMS) e.quantity = 'Enter the weight in kg, like 2.5 (up to 3 decimals)'
+  } else {
+    const quantity = Number(line.quantity)
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_QTY) e.quantity = `Enter a whole number from 1 to ${MAX_QTY}`
+  }
   const paise = toPaise(line.cost)
-  if (!paise || paise > MAX_PAISE) e.cost = 'Enter the cost per pack, like 420 or 42.50'
+  if (!paise || paise > MAX_PAISE) e.cost = pack === 'loose' ? 'Enter the cost per kg, like 800' : 'Enter the cost per pack, like 420 or 42.50'
   const expiry = item ? expiryOf(line, arrivalDate, item) : line.expiry
   if (!isDate(expiry)) e.expiry = 'Pick an expiry date'
   else if (isDate(arrivalDate) && expiry < arrivalDate) e.expiry = 'Expiry cannot be before the arrival date'
   return e
 }
 
-/** Line total in paise, or null while the line is incomplete. Integer math only. */
-function lineTotal(line) {
+/** Line total in paise, or null while the line is incomplete. Loose lines price grams at cost per kg. Integer math only. */
+function lineTotal(line, item) {
   const paise = toPaise(line.cost)
+  if (item && packOf(item, line) === 'loose') {
+    const grams = parseKg(line.quantity)
+    return paise && grams ? paiseForGrams(grams, paise) : null
+  }
   const quantity = Number(line.quantity)
   return paise && Number.isInteger(quantity) && quantity > 0 ? quantity * paise : null
 }
@@ -78,7 +88,7 @@ function BuyLine({ index, line, itemOptions, arrivalDate, errors, onChange, onRe
   const item = option?.item
   const pack = item ? packOf(item, line) : ''
   const expiry = item ? expiryOf(line, arrivalDate, item) : line.expiry
-  const total = lineTotal(line)
+  const total = lineTotal(line, item)
   const set = (changes) => onChange({ ...line, ...changes })
 
   return (
@@ -108,15 +118,15 @@ function BuyLine({ index, line, itemOptions, arrivalDate, errors, onChange, onRe
         <div>
           <p className="mb-1.5 text-sm font-medium text-zinc-700">Pack size</p>
           <div className="flex flex-wrap gap-2">
-            {item.pack_sizes.map((p) => (
+            {sellSizes(item).map((size) => (
               <button
-                key={p.size}
+                key={size}
                 type="button"
-                aria-pressed={pack === p.size}
-                onClick={() => set({ packSize: p.size })}
-                className={`h-11 min-w-16 rounded-lg px-4 text-sm font-medium ring-1 ring-inset transition ${pack === p.size ? 'bg-zinc-900 text-white ring-zinc-900' : 'bg-white text-zinc-800 ring-zinc-200 hover:bg-zinc-50'}`}
+                aria-pressed={pack === size}
+                onClick={() => set({ packSize: size })}
+                className={`h-11 min-w-16 rounded-lg px-4 text-sm font-medium ring-1 ring-inset transition ${pack === size ? 'bg-zinc-900 text-white ring-zinc-900' : 'bg-white text-zinc-800 ring-zinc-200 hover:bg-zinc-50'}`}
               >
-                {PACK_LABELS[p.size]}
+                {packLabel(size)}
               </button>
             ))}
           </div>
@@ -125,10 +135,16 @@ function BuyLine({ index, line, itemOptions, arrivalDate, errors, onChange, onRe
       )}
 
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Packs" error={errors.quantity}>
-          <Stepper value={line.quantity} onChange={(quantity) => set({ quantity })} />
-        </Field>
-        <Field label="Cost per pack" error={errors.cost}>
+        {pack === 'loose' ? (
+          <Field label="Weight (kg)" error={errors.quantity}>
+            <Input name="weight" inputMode="decimal" value={line.quantity} placeholder="e.g. 2.5" onChange={(e) => set({ quantity: e.target.value })} aria-invalid={!!errors.quantity || undefined} />
+          </Field>
+        ) : (
+          <Field label="Packs" error={errors.quantity}>
+            <Stepper value={line.quantity} onChange={(quantity) => set({ quantity })} />
+          </Field>
+        )}
+        <Field label={pack === 'loose' ? 'Cost per kg' : 'Cost per pack'} error={errors.cost}>
           <div className="relative">
             <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-zinc-400">₹</span>
             <Input name="cost" inputMode="decimal" value={line.cost} placeholder="0" onChange={(e) => set({ cost: e.target.value })} className="pl-7" aria-invalid={!!errors.cost || undefined} />
@@ -170,7 +186,7 @@ export default function NewBuySheet({ vendors, items, onClose, onSaved }) {
   const vendor = exactOption(vendorOptions, vendorText)
   const errors = submitted ? validate() : {}
   const hasErrors = submitted && (errors.vendor || errors.arrival || errors.bill || errors.paidOn || Object.keys(errors.lines).length > 0)
-  const total = lines.reduce((sum, line) => sum + (lineTotal(line) ?? 0), 0)
+  const total = lines.reduce((sum, line) => sum + (lineTotal(line, exactOption(itemOptions, line.itemText)?.item) ?? 0), 0)
 
   function validate() {
     const e = { lines: {} }
@@ -209,13 +225,10 @@ export default function NewBuySheet({ vendors, items, onClose, onSaved }) {
       paid_on: paid ? paidOn : null,
       lines: lines.map((line) => {
         const item = exactOption(itemOptions, line.itemText).item
-        return {
-          item_id: item.id,
-          pack_size: packOf(item, line),
-          quantity: Number(line.quantity),
-          cost_paise: toPaise(line.cost),
-          expiry_date: expiryOf(line, arrivalDate, item),
-        }
+        const common = { item_id: item.id, pack_size: packOf(item, line), expiry_date: expiryOf(line, arrivalDate, item) }
+        return common.pack_size === 'loose'
+          ? { ...common, quantity: parseKg(line.quantity), cost_per_kg_paise: toPaise(line.cost) }
+          : { ...common, quantity: Number(line.quantity), cost_paise: toPaise(line.cost) }
       }),
     }
     setBusy(true)

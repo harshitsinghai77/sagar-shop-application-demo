@@ -35,6 +35,7 @@ Stage: POC for client feedback. Core flow per feature, polished UI, no extras.
 | M6 Audit | none | Done in M1 to M5 | Transactional audit on every write, soft deletes, History tabs, Activity page. AUD-4 edit rights go into the M8 security review. |
 | M7 Owner reports | `feature/m7-reports` | Done | Merged to main. |
 | M8 Polish | `feature/m8-polish` | Done | Pilot demo data (21 days), phone layout fixes from a 390px check, security review, sign-in screen for deployed builds. Skipped: Hindi/English toggle, daily backups. |
+| M9 Client feedback | `feature/m9-client-feedback` | In review | SELL-8 loose items by weight and custom pack weights (e.g. 1.2 kg), SELL-9 sell a loose item by ₹ amount, SELL-10 up to 8 open bills on the Sell page (memory only, no stock held). Backend checked with `scripts.check_loose` and the older check scripts. Not browser-tested yet. Loose items have no low-stock alert. |
 
 ## Deploy
 
@@ -42,5 +43,6 @@ Stage: POC for client feedback. Core flow per feature, polished UI, no extras.
 
 ## Next session
 
-1. Merge `feature/m8-lambda-package`, then run the first deploy (see Deploy above) and sign in with `test-owner` and `test-staff`.
+1. M9: test locally, merge, then `.\scripts\deploy.ps1`. Release rule: the live Lambda must keep reading data that new code writes. Check scripts write to the live tables, so new record shapes break the old Lambda until the deploy (this happened with M9 loose batches).
 2. Open: M2 defaults, can staff mark buys paid or delete buys, password policy (8 chars now), Kesar Peda item keep or delete.
+3. Later: a local DynamoDB for development, a dev stack, separate AWS accounts, PITR on production.

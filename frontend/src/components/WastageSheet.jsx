@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api.js'
-import { formatDateTime, formatRupees, PACK_LABELS, packWord, WASTE_REASON_LABELS } from '../lib/format.js'
+import { formatDateTime, formatQty, formatRupees, packLabel, WASTE_REASON_LABELS } from '../lib/format.js'
 import History from './History.jsx'
 import { Button, Notice, Segmented, Sheet, Spinner } from './ui.jsx'
 
@@ -35,7 +35,7 @@ export default function WastageSheet({ id, isOwner, onClose, onChanged }) {
   }
 
   return (
-    <Sheet open onClose={onClose} title={entry ? `${entry.item_name} · ${PACK_LABELS[entry.pack_size]}` : 'Wastage'}>
+    <Sheet open onClose={onClose} title={entry ? `${entry.item_name} · ${packLabel(entry.pack_size)}` : 'Wastage'}>
       {!entry ? (
         loadError ? <Notice>{loadError}</Notice> : <Spinner />
       ) : (
@@ -64,10 +64,8 @@ export default function WastageSheet({ id, isOwner, onClose, onChanged }) {
 
               <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
                 <div>
-                  <dt className="text-zinc-500">Packs</dt>
-                  <dd className="font-medium">
-                    {entry.quantity} {packWord(entry.quantity)}
-                  </dd>
+                  <dt className="text-zinc-500">{entry.pack_size === 'loose' ? 'Weight' : 'Packs'}</dt>
+                  <dd className="font-medium">{formatQty(entry.quantity, entry.pack_size)}</dd>
                 </div>
                 <div>
                   <dt className="text-zinc-500">Reason</dt>

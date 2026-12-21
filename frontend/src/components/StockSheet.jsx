@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api.js'
-import { addDays, formatDay, formatRupees, PACK_LABELS, packWord, todayIST, utcIsoToIst } from '../lib/format.js'
+import { addDays, formatDay, formatQty, formatRupees, packLabel, sellSizes, todayIST, utcIsoToIst } from '../lib/format.js'
 import { Badge, Button, Notice, Sheet, Spinner } from './ui.jsx'
 
 /** Expiry colour: red once expired, amber within two days (STOCK-1). */
@@ -15,6 +15,7 @@ function expiryTone(expiry) {
 function BatchRow({ batch, isOwner, complaints, onRecord, onCount }) {
   const arrived = formatDay(utcIsoToIst(batch.arrived_at).date)
   const expired = batch.expiry_date < todayIST()
+  const loose = batch.pack_size === 'loose'
   const preset = expired ? { reason: 'expired', quantity: batch.quantity_left } : undefined
   return (
     <li className="py-3">
@@ -31,7 +32,9 @@ function BatchRow({ batch, isOwner, complaints, onRecord, onCount }) {
               <Badge tone="red">Expired, not sellable</Badge>
             </div>
           )}
-          {isOwner && <p className="mt-0.5 text-sm text-zinc-600">Cost {formatRupees(batch.cost_paise)} per pack</p>}
+          {isOwner && (
+            <p className="mt-0.5 text-sm text-zinc-600">{loose ? `Cost ${formatRupees(batch.cost_per_kg_paise)} per kg` : `Cost ${formatRupees(batch.cost_paise)} per pack`}</p>
+          )}
           {complaints > 0 && (
             <a href={`#/complaints?batch_id=${batch.id}`} className="mt-1 inline-block text-sm font-medium text-zinc-900 underline underline-offset-4">
               {complaints} {complaints === 1 ? 'complaint' : 'complaints'}
@@ -39,9 +42,9 @@ function BatchRow({ batch, isOwner, complaints, onRecord, onCount }) {
           )}
         </div>
         <p className="shrink-0 text-right tabular-nums">
-          <span className="text-base font-semibold">{batch.quantity_left}</span>
-          <span className="text-sm text-zinc-500"> of {batch.quantity}</span>
-          <span className="block text-xs text-zinc-500">packs left</span>
+          <span className="text-base font-semibold">{loose ? formatQty(batch.quantity_left, 'loose') : batch.quantity_left}</span>
+          <span className="text-sm text-zinc-500"> of {loose ? formatQty(batch.quantity, 'loose') : batch.quantity}</span>
+          <span className="block text-xs text-zinc-500">{loose ? 'left' : 'packs left'}</span>
         </p>
       </div>
       <div className="mt-3 flex flex-wrap gap-2">
@@ -103,16 +106,14 @@ export default function StockSheet({ item, isOwner, rev, onClose, onRecord, onCo
         <Spinner />
       ) : (
         <div className="space-y-6">
-          {item.pack_sizes.map((pack) => {
-            const rows = (batches ?? []).filter((b) => b.item_id === item.id && b.pack_size === pack.size) // local server ignores ?item_id
+          {sellSizes(item).map((size) => {
+            const rows = (batches ?? []).filter((b) => b.item_id === item.id && b.pack_size === size) // local server ignores ?item_id
             const sellable = rows.filter((b) => b.expiry_date >= today).reduce((sum, b) => sum + b.quantity_left, 0)
             return (
-              <section key={pack.size}>
+              <section key={size}>
                 <div className="flex items-baseline justify-between gap-3 border-b border-zinc-100 pb-2">
-                  <h3 className="font-semibold">{PACK_LABELS[pack.size]}</h3>
-                  <p className="text-sm text-zinc-600">
-                    {sellable} {packWord(sellable)} left
-                  </p>
+                  <h3 className="font-semibold">{packLabel(size)}</h3>
+                  <p className="text-sm text-zinc-600">{formatQty(sellable, size)} left</p>
                 </div>
                 {rows.length === 0 ? (
                   <p className="py-4 text-sm text-zinc-500">None in stock. Record a buy to add packs.</p>

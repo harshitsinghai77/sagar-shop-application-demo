@@ -1,15 +1,21 @@
 import { useState } from 'react'
 import { api, ApiError } from '../api.js'
-import { formatRupees, istToUtcIso, PACK_LABELS, PAYMENT_MODE_LABELS, todayIST, toPaise, toRupeesText, utcIsoToIst } from '../lib/format.js'
+import { billName, billTotal, closeBill, lineTotal, setSaving, updateBill, useBills } from '../lib/bills.js'
+import { formatQty, formatRupees, gramsForPaise, istToUtcIso, kgText, loosePrice, loosePriceText, packLabel, paiseForGrams, parseKg, PAYMENT_MODE_LABELS, perWeightText, todayIST, toPaise, toRupeesText, utcIsoToIst } from '../lib/format.js'
 import Combobox, { normalize } from './Combobox.jsx'
 import { XIcon } from './icons.jsx'
 import { Badge, Button, Field, Input, Notice } from './ui.jsx'
 
 const MAX_LINES = 30 // server limit: 30 lines per sale
 const MAX_QTY = 1000 // server limit: quantity per line
+const MAX_LOOSE_GRAMS = 50_000 // server limit: grams per loose line (50 kg)
 const MAX_PAISE = 10000000 // server limit: Rs 1,00,000 per pack
 const MODES = Object.keys(PAYMENT_MODE_LABELS)
 const DAY_MS = 24 * 60 * 60 * 1000
+const KG_CHIPS = [100, 250, 500, 1000] // grams
+const AMOUNT_CHIPS = [50, 100, 200, 500] // rupees
+/** The item's reference weight leads the chips when it is not a standard one (e.g. 750 g). */
+const weightChips = (reference) => (KG_CHIPS.includes(reference) ? KG_CHIPS : [reference, ...KG_CHIPS])
 const packWord = (n) => (n === 1 ? 'pack' : 'packs')
 
 let lineCounter = 0
@@ -22,8 +28,14 @@ function soldAtError(iso) {
   return ''
 }
 
+/** A loose line needs a weight or amount that the server will accept. */
+const looseLineOk = (line) => line.quantity >= 1 && line.quantity <= MAX_LOOSE_GRAMS
+
+/** What the line would sell at standard price, in paise. */
+const standardTotal = (line) => (line.packSize === 'loose' ? paiseForGrams(line.quantity, line.standard, line.priceGrams) : line.quantity * line.standard)
+
 /** Discount on one line in paise. Only a charged price below standard counts. Integer math only. */
-const discountOf = (line) => (line.charged < line.standard ? (line.standard - line.charged) * line.quantity : 0)
+const discountOf = (line) => (line.charged < line.standard ? Math.max(0, standardTotal(line) - lineTotal(line)) : 0)
 
 export function Stepper({ label, value, max, onChange }) {
   const button = 'flex size-11 items-center justify-center rounded-lg bg-zinc-100 text-xl font-medium text-zinc-800 hover:bg-zinc-200 disabled:opacity-40'
@@ -43,16 +55,16 @@ export function Stepper({ label, value, max, onChange }) {
 }
 
 /** Tap the price to change it. Blur or Enter keeps the new price; an invalid amount is dropped. */
-function PriceEdit({ value, standard, onChange }) {
+function PriceEdit({ value, standard, unit = 'per pack', onChange }) {
   const [draft, setDraft] = useState(null)
   if (draft !== null) {
     return (
       <div className="flex items-center gap-2 text-sm text-zinc-600">
-        <span>₹ per pack</span>
+        <span>₹ {unit}</span>
         <Input
           name="price"
           inputMode="decimal"
-          aria-label="Price per pack"
+          aria-label={`Price ${unit}`}
           autoFocus
           value={draft}
           className="w-28"
@@ -72,14 +84,14 @@ function PriceEdit({ value, standard, onChange }) {
     <button type="button" onClick={() => setDraft(toRupeesText(value))} className="flex flex-wrap items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-zinc-100">
       {discounted && <s className="text-zinc-400">{formatRupees(standard)}</s>}
       <span className="font-medium text-zinc-800">{formatRupees(value)}</span>
-      <span className="text-zinc-500">per pack</span>
+      <span className="text-zinc-500">{unit}</span>
       {discounted && <Badge tone="amber">Discount</Badge>}
     </button>
   )
 }
 
 function CartLine({ line, left, onChange, onRemove }) {
-  const pack = PACK_LABELS[line.packSize]
+  const pack = packLabel(line.packSize)
   const short = line.quantity > left
   return (
     <li className="py-4">
@@ -109,9 +121,83 @@ function CartLine({ line, left, onChange, onRemove }) {
   )
 }
 
-/** Pack chips for the picked item, each with its standard price, packs left and a Discount tag when marked (EXP-4). */
-function PackChoices({ item, packsLeft, isMarked, onPick }) {
-  const allOut = item.pack_sizes.every((p) => packsLeft(item.id, p.size) === 0)
+function Chip({ label, onClick }) {
+  return (
+    <button type="button" onClick={onClick} className="h-11 rounded-lg bg-white px-3 text-sm font-medium text-zinc-800 ring-1 ring-inset ring-zinc-200 hover:bg-zinc-50">
+      {label}
+    </button>
+  )
+}
+
+/** SELL-8, SELL-9: a loose line. Weight and amount are linked, and the field typed last decides the sale (grams or amount_paise). */
+function LooseLine({ line, left, onChange, onRemove }) {
+  const weightText = line.by === 'weight' ? line.text : line.quantity ? kgText(line.quantity) : ''
+  const amountText = line.by === 'amount' ? line.text : line.quantity ? toRupeesText(lineTotal(line)) : ''
+  const short = line.quantity > left
+  return (
+    <li className="py-4">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="font-medium">{line.itemName}</p>
+          <p className="text-sm text-zinc-500">By weight · {formatRupees(line.charged)} per {perWeightText(line.priceGrams)}</p>
+        </div>
+        <button type="button" onClick={onRemove} aria-label={`Remove ${line.itemName}`} className="-mt-1 -mr-2 rounded-lg p-2 text-zinc-500 hover:bg-zinc-100">
+          <XIcon className="size-4" />
+        </button>
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-3">
+        <Field label="Weight (kg)">
+          <Input
+            name="weight"
+            inputMode="decimal"
+            placeholder="e.g. 0.25"
+            value={weightText}
+            onChange={(e) => onChange({ by: 'weight', text: e.target.value, quantity: parseKg(e.target.value) ?? 0 })}
+          />
+        </Field>
+        <Field label="Amount (₹)">
+          <Input
+            name="amount"
+            inputMode="decimal"
+            placeholder="e.g. 100"
+            value={amountText}
+            onChange={(e) => {
+              const paise = toPaise(e.target.value) ?? 0
+              onChange({ by: 'amount', text: e.target.value, amount: paise, quantity: gramsForPaise(paise, line.charged, line.priceGrams) })
+            }}
+          />
+        </Field>
+      </div>
+      <div className="mt-2 flex flex-wrap gap-2" aria-label="Quick weights and amounts">
+        {weightChips(line.priceGrams).map((g) => (
+          <Chip key={g} label={formatQty(g, 'loose')} onClick={() => onChange({ by: 'weight', text: kgText(g), quantity: g })} />
+        ))}
+        {AMOUNT_CHIPS.map((rupees) => (
+          <Chip key={rupees} label={`₹${rupees}`} onClick={() => onChange({ by: 'amount', text: String(rupees), amount: rupees * 100, quantity: gramsForPaise(rupees * 100, line.charged, line.priceGrams) })} />
+        ))}
+      </div>
+      <div className="mt-3 flex items-center justify-between gap-3">
+        <p className="text-base font-semibold tabular-nums">{line.quantity ? `${formatQty(line.quantity, 'loose')} · ${formatRupees(lineTotal(line))}` : 'No weight yet'}</p>
+        <PriceEdit value={line.charged} standard={line.standard} unit={`per ${perWeightText(line.priceGrams)}`} onChange={(charged) => onChange({ charged })} />
+      </div>
+      {line.error && (
+        <p role="alert" className="mt-2 text-sm text-red-600">
+          {line.error}
+        </p>
+      )}
+      {!line.error && !looseLineOk(line) && line.quantity === 0 && <p className="mt-2 text-sm text-amber-700">Enter a weight like 0.25, or an amount like 100. Up to 50 kg.</p>}
+      {!line.error && short && <p className="mt-2 text-sm text-amber-700">Only {formatQty(left, 'loose')} left. Lower the weight before saving.</p>}
+    </li>
+  )
+}
+
+/** Pack chips for the picked item, each with its standard price, packs left and a Discount tag when marked (EXP-4). A loose item gets one by-weight choice. */
+/** Pack chips for the picked item, each with its standard price, packs left and a Discount tag when marked (EXP-4). A weight price adds a By weight chip (SELL-8). */
+function PackChoices({ item, packsLeft, isMarked, onPick, onAddLoose }) {
+  const weight = loosePrice(item)
+  const weightLeft = weight ? packsLeft(item.id, 'loose') : 0
+  const allOut = weightLeft === 0 && item.pack_sizes.every((p) => packsLeft(item.id, p.size) === 0)
+  const chip = 'flex min-w-28 flex-col items-start rounded-lg bg-white px-3 py-2 text-left ring-1 ring-inset ring-zinc-200 transition hover:ring-zinc-400 disabled:opacity-50'
   return (
     <div className="rounded-xl bg-zinc-50 p-3">
       <div className="flex items-center justify-between gap-2">
@@ -122,15 +208,9 @@ function PackChoices({ item, packsLeft, isMarked, onPick }) {
         {item.pack_sizes.map((pack) => {
           const left = packsLeft(item.id, pack.size)
           return (
-            <button
-              key={pack.size}
-              type="button"
-              disabled={left === 0}
-              onClick={() => onPick(pack)}
-              className="flex min-w-28 flex-col items-start rounded-lg bg-white px-3 py-2 text-left ring-1 ring-inset ring-zinc-200 transition hover:ring-zinc-400 disabled:opacity-50"
-            >
+            <button key={pack.size} type="button" disabled={left === 0} onClick={() => onPick(pack)} className={chip}>
               <span className="text-sm font-semibold">
-                {PACK_LABELS[pack.size]} · {formatRupees(pack.price_paise)}
+                {packLabel(pack.size)} · {formatRupees(pack.price_paise)}
               </span>
               <span className="flex flex-wrap items-center gap-1.5 text-xs text-zinc-500">
                 {left === 0 ? 'Out of stock' : `${left} left`}
@@ -139,6 +219,12 @@ function PackChoices({ item, packsLeft, isMarked, onPick }) {
             </button>
           )
         })}
+        {weight && (
+          <button type="button" disabled={weightLeft === 0} onClick={onAddLoose} className={chip}>
+            <span className="text-sm font-semibold">By weight · {loosePriceText(item)}</span>
+            <span className="text-xs text-zinc-500">{weightLeft === 0 ? 'Out of stock' : `${formatQty(weightLeft, 'loose')} left`}</span>
+          </button>
+        )}
       </div>
     </div>
   )
@@ -179,32 +265,50 @@ function SaleTime({ lateAt, onChange }) {
 }
 
 /**
- * The counter cart (SELL-1 to SELL-7). Lines are kept in the browser until saved.
- * packsLeft(itemId, packSize) comes from the stock list. onSaved(sale) runs after a save, refresh() after a stock conflict.
+ * The counter cart for one open bill (SELL-1 to SELL-10). The bill's lines, payment mode and sale time live in the store.
+ * packsLeft(itemId, packSize) comes from the stock list (packs, or grams for 'loose'), minus what other open bills hold.
+ * onSaved(sale, billId) runs after a save. refresh() runs after a stock conflict.
  */
-export default function SaleCart({ items, packsLeft, isMarked, onSaved, refresh }) {
-  const [lines, setLines] = useState([])
+export default function SaleCart({ bill, items, packsLeft, isMarked, onSaved, refresh }) {
+  const { bills, saving: savingIds } = useBills()
+  const saving = savingIds.includes(bill.id)
   const [text, setText] = useState('')
-  const [mode, setMode] = useState(null)
   const [modeMissing, setModeMissing] = useState(false)
-  const [lateAt, setLateAt] = useState(null)
   const [notice, setNotice] = useState('')
-  const [saving, setSaving] = useState(false)
+  const [confirmDiscard, setConfirmDiscard] = useState(false)
+
+  const { lines, payment_mode: mode, sold_at: lateAt } = bill
+  const setLines = (change) => updateBill(bill.id, (b) => ({ lines: change(b.lines) }))
+  const setMode = (value) => updateBill(bill.id, () => ({ payment_mode: value }))
+  const setLateAt = (value) => updateBill(bill.id, () => ({ sold_at: value }))
 
   const options = items.filter((i) => i.active && !i.merged_into).map((i) => ({ value: i.id, label: i.name, hint: i.category, item: i }))
   const picked = options.find((o) => normalize(o.label) === normalize(text))?.item
-  const total = lines.reduce((sum, line) => sum + line.quantity * line.charged, 0)
+  const total = billTotal(bill)
   const discount = lines.reduce((sum, line) => sum + discountOf(line), 0)
 
+  function discard() {
+    if (lines.length === 0) return closeBill(bill.id)
+    setConfirmDiscard(true)
+  }
+
+  // A loose line bought by amount keeps its grams in step with the amount and the price for its weight.
   function changeLine(key, patch) {
-    setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch, error: '' } : l)))
+    setLines((ls) =>
+      ls.map((l) => {
+        if (l.key !== key) return l
+        const next = { ...l, ...patch, error: '' }
+        if (next.packSize === 'loose' && next.by === 'amount') next.quantity = gramsForPaise(next.amount, next.charged, next.priceGrams)
+        return next
+      }),
+    )
   }
 
   function addPack(item, pack) {
     const left = packsLeft(item.id, pack.size)
     const existing = lines.find((l) => l.itemId === item.id && l.packSize === pack.size)
     if (existing) {
-      if (existing.quantity >= left) return setNotice(`Only ${left} ${packWord(left)} of ${item.name} ${PACK_LABELS[pack.size]} left.`)
+      if (existing.quantity >= left) return setNotice(`Only ${left} ${packWord(left)} of ${item.name} ${packLabel(pack.size)} left.`)
       changeLine(existing.key, { quantity: existing.quantity + 1 })
     } else {
       if (lines.length >= MAX_LINES) return setNotice(`A sale can have up to ${MAX_LINES} items.`)
@@ -215,8 +319,20 @@ export default function SaleCart({ items, packsLeft, isMarked, onSaved, refresh 
     setText('')
   }
 
+  function addLoose(item) {
+    if (lines.some((l) => l.itemId === item.id && l.packSize === 'loose')) return setNotice(`${item.name} is already in this bill. Change its weight below.`)
+    if (lines.length >= MAX_LINES) return setNotice(`A sale can have up to ${MAX_LINES} items.`)
+    const { paise, grams } = loosePrice(item)
+    const line = { key: ++lineCounter, itemId: item.id, itemName: item.name, packSize: 'loose', by: 'weight', text: '', quantity: 0, amount: 0, standard: paise, charged: paise, priceGrams: grams, error: '' }
+    setLines((ls) => [...ls, line])
+    setNotice('')
+    setText('')
+  }
+
   async function save() {
     setNotice('')
+    const bad = lines.find((l) => l.packSize === 'loose' && !looseLineOk(l))
+    if (bad) return setNotice(`Enter a weight or amount for ${bad.itemName}.`)
     if (!mode) return setModeMissing(true)
     let soldAt
     if (lateAt) {
@@ -224,21 +340,23 @@ export default function SaleCart({ items, packsLeft, isMarked, onSaved, refresh 
       const problem = soldAt ? soldAtError(soldAt) : 'Pick a valid date and time'
       if (problem) return setNotice(problem)
     }
-    setSaving(true)
+    setSaving(bill.id, true)
     try {
       const sale = await api('/sales', {
         method: 'POST',
         body: {
           ...(soldAt && { sold_at: soldAt }),
           payment_mode: mode,
-          lines: lines.map((l) => ({ item_id: l.itemId, pack_size: l.packSize, quantity: l.quantity, charged_price_paise: l.charged })),
+          lines: lines.map((l) => ({
+            item_id: l.itemId,
+            pack_size: l.packSize,
+            // A loose line sends either grams or the amount the customer pays. The server rejects both at once.
+            ...(l.packSize === 'loose' && l.by === 'amount' ? { amount_paise: l.amount } : { quantity: l.quantity }),
+            charged_price_paise: l.charged,
+          })),
         },
       })
-      setLines([])
-      setMode(null)
-      setModeMissing(false)
-      setLateAt(null)
-      onSaved(sale)
+      onSaved(sale, bill.id)
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         refresh()
@@ -250,26 +368,56 @@ export default function SaleCart({ items, packsLeft, isMarked, onSaved, refresh 
         setNotice(err instanceof ApiError ? err.message : 'Could not save the sale. Try again.')
       }
     } finally {
-      setSaving(false)
+      setSaving(bill.id, false)
     }
   }
 
   return (
     <section aria-label="New sale" className="rounded-2xl bg-white ring-1 ring-zinc-200">
       <div className="space-y-4 p-4 md:p-5">
+        <div className="flex items-end gap-3">
+          <Field label="Name or note (optional)" className="min-w-0 flex-1">
+            <Input name="bill_label" maxLength={30} placeholder="e.g. Name or red bag" value={bill.label} onChange={(e) => updateBill(bill.id, () => ({ label: e.target.value }))} />
+          </Field>
+          {(lines.length > 0 || bills.length > 1) && (
+            <Button variant="ghost" className="shrink-0" onClick={discard}>
+              Discard bill
+            </Button>
+          )}
+        </div>
+        {confirmDiscard && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-amber-50 p-3 ring-1 ring-inset ring-amber-200">
+            <p className="text-sm font-medium text-amber-900">
+              Discard {billName(bill)} ({formatRupees(total)})?
+            </p>
+            <div className="flex gap-2">
+              <Button variant="secondary" size="sm" onClick={() => setConfirmDiscard(false)}>
+                Keep bill
+              </Button>
+              <Button variant="danger" size="sm" onClick={() => closeBill(bill.id)}>
+                Discard
+              </Button>
+            </div>
+          </div>
+        )}
+
         <Field label="Add item">
           <Combobox name="item" value={text} onChange={setText} options={options} onSelect={(o) => setText(o.label)} placeholder="Type an item name" />
         </Field>
-        {picked && <PackChoices item={picked} packsLeft={packsLeft} isMarked={isMarked} onPick={(pack) => addPack(picked, pack)} />}
+        {picked && <PackChoices item={picked} packsLeft={packsLeft} isMarked={isMarked} onPick={(pack) => addPack(picked, pack)} onAddLoose={() => addLoose(picked)} />}
         {notice && <Notice>{notice}</Notice>}
 
         {lines.length === 0 ? (
-          <p className="py-6 text-center text-sm text-zinc-500">No items yet. Pick an item, then a pack size.</p>
+          <p className="py-6 text-center text-sm text-zinc-500">No items yet. Pick an item, then a pack size or weight.</p>
         ) : (
           <ul className="divide-y divide-zinc-100">
-            {lines.map((line) => (
-              <CartLine key={line.key} line={line} left={packsLeft(line.itemId, line.packSize)} onChange={(patch) => changeLine(line.key, patch)} onRemove={() => setLines((ls) => ls.filter((l) => l.key !== line.key))} />
-            ))}
+            {lines.map((line) =>
+              line.packSize === 'loose' ? (
+                <LooseLine key={line.key} line={line} left={packsLeft(line.itemId, 'loose')} onChange={(patch) => changeLine(line.key, patch)} onRemove={() => setLines((ls) => ls.filter((l) => l.key !== line.key))} />
+              ) : (
+                <CartLine key={line.key} line={line} left={packsLeft(line.itemId, line.packSize)} onChange={(patch) => changeLine(line.key, patch)} onRemove={() => setLines((ls) => ls.filter((l) => l.key !== line.key))} />
+              ),
+            )}
           </ul>
         )}
 

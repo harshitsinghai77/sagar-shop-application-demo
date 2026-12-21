@@ -1,5 +1,5 @@
 import { ChevronIcon } from './icons.jsx'
-import { formatDateTime, formatRupees, PACK_LABELS, packWord, WASTE_REASON_LABELS } from '../lib/format.js'
+import { formatDateTime, formatQty, formatRupees, packLabel, WASTE_REASON_LABELS } from '../lib/format.js'
 import { EmptyState, Notice, Spinner } from './ui.jsx'
 
 function Stat({ label, value }) {
@@ -19,9 +19,12 @@ export default function WastageTab({ wastage, isOwner, onOpen }) {
   if (error) return <Notice>{error}</Notice>
   if (!data) return <Spinner />
 
-  const reasons = Object.entries(totals.by_reason ?? {})
-    .filter(([, packs]) => packs > 0)
-    .sort((a, b) => b[1] - a[1])
+  const reasons = [
+    ...Object.entries(totals.by_reason ?? {}).map(([reason, n]) => [reason, formatQty(n, 'pack'), n]),
+    ...Object.entries(totals.grams_by_reason ?? {}).map(([reason, n]) => [reason, formatQty(n, 'loose'), n]),
+  ]
+    .filter(([, , n]) => n > 0)
+    .sort((a, b) => b[2] - a[2])
 
   return (
     <>
@@ -29,18 +32,17 @@ export default function WastageTab({ wastage, isOwner, onOpen }) {
       <div className={`mb-4 grid gap-2 ${isOwner ? 'grid-cols-2' : 'grid-cols-1'}`}>
         <Stat label="Packs wasted" value={totals.packs ?? 0} />
         {isOwner && <Stat label="Loss" value={formatRupees(totals.loss_paise ?? 0)} />}
+        {totals.grams > 0 && <Stat label="Loose wasted" value={formatQty(totals.grams, 'loose')} />}
       </div>
 
       {reasons.length > 0 && (
         <section className="mb-6 rounded-xl bg-white px-4 py-2 ring-1 ring-zinc-200">
           <h2 className="pt-2 pb-1 text-sm font-semibold">By reason</h2>
           <ul className="divide-y divide-zinc-100">
-            {reasons.map(([reason, packs]) => (
+            {reasons.map(([reason, quantity]) => (
               <li key={reason} className="flex justify-between py-2.5 text-sm">
                 <span>{WASTE_REASON_LABELS[reason] ?? reason}</span>
-                <span className="font-medium tabular-nums">
-                  {packs} {packWord(packs)}
-                </span>
+                <span className="font-medium tabular-nums">{quantity}</span>
               </li>
             ))}
           </ul>
@@ -56,10 +58,10 @@ export default function WastageTab({ wastage, isOwner, onOpen }) {
               <button type="button" onClick={() => onOpen(entry.id)} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-zinc-50">
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-medium">
-                    {entry.item_name} <span className="font-normal text-zinc-500">{PACK_LABELS[entry.pack_size]}</span>
+                    {entry.item_name} <span className="font-normal text-zinc-500">{packLabel(entry.pack_size)}</span>
                   </p>
                   <p className="mt-0.5 text-sm text-zinc-600">
-                    {WASTE_REASON_LABELS[entry.reason]} · {entry.quantity} {packWord(entry.quantity)}
+                    {WASTE_REASON_LABELS[entry.reason]} · {formatQty(entry.quantity, entry.pack_size)}
                   </p>
                   <p className="mt-0.5 text-xs text-zinc-500">{formatDateTime(entry.wasted_at)}</p>
                 </div>

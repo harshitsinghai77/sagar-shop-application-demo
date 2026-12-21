@@ -1,4 +1,4 @@
-"""Sell entries, voids and stock per item and pack size (SELL-1 to SELL-7, AUD-1, AUD-2). Spec: docs/m3-sell-entry.md."""
+"""Sell entries, voids and stock per item and pack size (SELL-1 to SELL-9, AUD-1, AUD-2). Spec: docs/m3-sell-entry.md, docs/m9-client-feedback.md."""
 
 from collections import Counter
 from datetime import timedelta
@@ -14,7 +14,8 @@ ENTITY = "SALE"
 PAYMENT_MODES = ("cash", "upi", "card")
 MAX_LINES = 30  # DynamoDB allows 100 items per transaction: 3 audit and sale writes plus up to 90 batch updates.
 MAX_BATCHES = 90
-MAX_QUANTITY = 1_000
+MAX_QUANTITY = 1_000  # packs per packed line
+MAX_LOOSE_GRAMS = 50_000  # grams per loose line (50 kg)
 MAX_SOLD_AT_AGE = timedelta(days=7)
 STOCK_CHANGED_MESSAGE = "Stock changed while saving. Check the quantities and try again."
 ALREADY_VOIDED_MESSAGE = "This sale was already voided."
@@ -36,18 +37,14 @@ def _lines(body: dict[str, Any]) -> list[dict[str, Any]]:
     return raw
 
 
-def _line(entry: dict[str, Any], line_no: int) -> dict[str, Any]:
-    """SELL-2: the standard price comes from the item, the charged price defaults to it."""
-    item = items.active_item(validate.text(entry, "item_id", max_len=64))
-    prices = {pack["size"]: int(pack["price_paise"]) for pack in item["pack_sizes"]}
-    pack_size = entry.get("pack_size")
-    if not isinstance(pack_size, str) or pack_size not in prices:
-        raise _bad(f"{item['name']} is sold in {', '.join(prices)}, not {pack_size}")
-    quantity = validate.integer(entry, "quantity", minimum=1, maximum=MAX_QUANTITY)
-    standard = prices[pack_size]
-    charged = standard
-    if entry.get("charged_price_paise") is not None:
-        charged = validate.integer(entry, "charged_price_paise", minimum=0, maximum=items.MAX_PRICE_PAISE)
+def _charged(entry: dict[str, Any], standard: int) -> int:
+    """SELL-2: the charged price defaults to the standard price. For a loose item it is for the item's price_grams."""
+    if entry.get("charged_price_paise") is None:
+        return standard
+    return validate.integer(entry, "charged_price_paise", minimum=0, maximum=items.MAX_PRICE_PAISE)
+
+
+def _record(item: dict[str, Any], pack_size: str, line_no: int, quantity: int, standard: int, charged: int, total: int) -> dict[str, Any]:
     return {
         "line_no": line_no,
         "item_id": item["id"],
@@ -56,16 +53,65 @@ def _line(entry: dict[str, Any], line_no: int) -> dict[str, Any]:
         "quantity": quantity,
         "standard_price_paise": standard,
         "charged_price_paise": charged,
-        "line_total_paise": charged * quantity,
+        "line_total_paise": total,
         "allocations": [],
     }
 
 
+def _pack_line(item: dict[str, Any], pack_size: str, entry: dict[str, Any], line_no: int) -> dict[str, Any]:
+    if entry.get("amount_paise") is not None:
+        raise _bad("only items sold loose can be sold by amount. Enter a pack count instead.")
+    standard = next(int(pack["price_paise"]) for pack in item["pack_sizes"] if pack["size"] == pack_size)
+    quantity = validate.integer(entry, "quantity", minimum=1, maximum=MAX_QUANTITY)
+    charged = _charged(entry, standard)
+    return _record(item, pack_size, line_no, quantity, standard, charged, charged * quantity)
+
+
+def _loose_line(item: dict[str, Any], entry: dict[str, Any], line_no: int) -> dict[str, Any]:
+    """SELL-8 by weight (quantity in grams) or SELL-9 by amount (amount_paise). The amount is what the customer pays."""
+    by_weight = entry.get("quantity") is not None
+    if by_weight == (entry.get("amount_paise") is not None):
+        raise _bad("send either quantity (grams) or amount_paise (paise) for a loose item, not both or neither")
+    standard, ref_grams = items.loose_price(item)
+    charged = _charged(entry, standard)
+    if by_weight:
+        grams = validate.integer(entry, "quantity", minimum=1, maximum=MAX_LOOSE_GRAMS)
+        line = _record(item, items.LOOSE, line_no, grams, standard, charged, items.money_for(items.LOOSE, grams, charged, ref_grams))
+    else:
+        amount = validate.integer(entry, "amount_paise", minimum=1, maximum=items.MAX_PRICE_PAISE)
+        if charged == 0:
+            raise _bad("a free loose item can't be sold by amount. Enter a weight instead.")
+        grams = amount * ref_grams // charged  # rounded down, so the shop never gives more than it charges for
+        if grams < 1:
+            raise _bad("that amount buys less than 1 g at this price")
+        if grams > MAX_LOOSE_GRAMS:
+            raise _bad(f"that amount buys more than {MAX_LOOSE_GRAMS} g. Split it into two lines.")
+        line = _record(item, items.LOOSE, line_no, grams, standard, charged, amount)
+    line["price_grams"] = ref_grams  # the weight the standard and charged prices are for
+    return line
+
+
+def _line(entry: dict[str, Any], line_no: int) -> dict[str, Any]:
+    item = items.active_item(validate.text(entry, "item_id", max_len=64))
+    pack_size = entry.get("pack_size")
+    if pack_size not in items.pack_options(item):
+        raise _bad(f"{item['name']} is sold {items.sold_as(item)}, not {pack_size}")
+    if pack_size == items.LOOSE:
+        return _loose_line(item, entry, line_no)
+    return _pack_line(item, pack_size, entry, line_no)
+
+
+def line_discount_paise(line: dict[str, Any]) -> int:
+    """PL-3: standard price minus charged price, never negative, times the quantity sold. A loose line's prices are for its price_grams (1000 if missing)."""
+    off = max(0, int(line["standard_price_paise"]) - int(line["charged_price_paise"]))
+    return items.money_for(line["pack_size"], int(line["quantity"]), off, int(line.get("price_grams", items.DEFAULT_PRICE_GRAMS)))
+
+
 def _allocate(lines: list[dict[str, Any]]) -> None:
     """SELL-5: fill each line from the oldest batches first. Expired batches are skipped (EXP-5).
-    Raises 409 before any write when stock is short."""
+    Raises 409 before any write when stock is short. Loose lines are filled in grams."""
     pools: dict[tuple[str, str], list[dict[str, Any]]] = {}
-    taken: Counter[str] = Counter()  # packs this sale already takes from each batch
+    taken: Counter[str] = Counter()  # packs or grams this sale already takes from each batch
     day = expiry.today()
     for line in lines:
         key = (line["item_id"], line["pack_size"])
@@ -79,11 +125,13 @@ def _allocate(lines: list[dict[str, Any]]) -> None:
         free = [(batch_id, left) for batch_id, left in free if left > 0]
         available = sum(left for _, left in free)
         if line["quantity"] > available:
-            shortfall = {"item_id": line["item_id"], "pack_size": line["pack_size"], "packs_left": available}
-            noun = "pack" if available == 1 else "packs"
+            loose = line["pack_size"] == items.LOOSE
+            label = line["item_name"] if loose else f"{line['item_name']} {line['pack_size']}"
+            left_field = "grams_left" if loose else "packs_left"
+            shortfall = {"item_id": line["item_id"], "pack_size": line["pack_size"], left_field: available}
             raise ApiError(
                 HTTPStatus.CONFLICT,
-                f"Only {available} {noun} of {line['item_name']} {line['pack_size']} left.",
+                f"Only {items.quantity_text(available, line['pack_size'])} of {label} left.",
                 stock=shortfall,
             )
         remaining = line["quantity"]
@@ -106,7 +154,7 @@ def _packs_by_batch(lines: list[dict[str, Any]]) -> Counter[str]:
 
 
 def stock_update(batch_id: str, packs: int, *, take: bool, expect_left: int | None = None) -> dict[str, Any]:
-    """A sale or wastage takes packs and must never leave a batch below zero (SELL-7, WASTE-1). A void gives them back.
+    """A sale or wastage takes packs (or grams) and must never leave a batch below zero (SELL-7, WASTE-1). A void gives them back.
     expect_left: a stock count fails if the batch changed since it was read (STOCK-3)."""
     table = db.table(purchases.BATCH).name
     if take:
@@ -174,9 +222,7 @@ def create_sale(event: Event) -> Response:
         "payment_mode": payment_mode,
         "lines": lines,
         "total_paise": sum(line["line_total_paise"] for line in lines),
-        "discount_paise": sum(
-            max(0, line["standard_price_paise"] - line["charged_price_paise"]) * line["quantity"] for line in lines
-        ),
+        "discount_paise": sum(line_discount_paise(line) for line in lines),
         "deleted": False,
     }
     saved = db.save_with_audit(
@@ -230,7 +276,8 @@ def void_sale(event: Event) -> Response:
 
 
 def stock(event: Event) -> Response:
-    """SELL-7, STOCK-2, EXP-5: sellable packs left per item and pack size, expired packs kept apart, and the items that are low or out."""
+    """SELL-7, STOCK-2, EXP-5: sellable packs left per item and pack size, expired packs kept apart, and the items that are low or out.
+    Loose stock is in grams (grams_left, expired_grams, unit g). Packed rows have no unit field: they are packs."""
     current_user(event)
     day = expiry.today()
     condition = Attr("deleted").eq(False) & Attr("quantity_left").gt(0)
@@ -239,22 +286,27 @@ def stock(event: Event) -> Response:
     )
     packs: Counter[tuple[str, str]] = Counter()
     expired: Counter[tuple[str, str]] = Counter()
-    per_item: Counter[str] = Counter()  # sellable packs only: the low-stock rule uses these
+    per_item: Counter[str] = Counter()  # sellable packs per item: the low alert counts packs only
+    in_stock: set[str] = set()  # items with any sellable packs or grams: only these are not out
     for row in rows:
         key, left = (row["item_id"], row["pack_size"]), int(row["quantity_left"])
         if expiry.is_sellable(row["expiry_date"], day):
             packs[key] += left
-            per_item[row["item_id"]] += left
+            in_stock.add(row["item_id"])
+            if row["pack_size"] != items.LOOSE:
+                per_item[row["item_id"]] += left
         else:
             expired[key] += left
-    body = [
-        {"item_id": i, "pack_size": p, "packs_left": packs[(i, p)], "expired_packs": expired[(i, p)]}
-        for (i, p) in sorted(packs.keys() | expired.keys())
-    ]
+    body = []
+    for i, p in sorted(packs.keys() | expired.keys()):
+        if p == items.LOOSE:
+            body.append({"item_id": i, "pack_size": p, "unit": "g", "grams_left": packs[(i, p)], "expired_grams": expired[(i, p)]})
+        else:
+            body.append({"item_id": i, "pack_size": p, "packs_left": packs[(i, p)], "expired_packs": expired[(i, p)]})
     low = []
     for item in db.scan_all(items.ENTITY, fields=("id", "active", "low_stock_threshold")):
         left, threshold = per_item[item["id"]], int(item["low_stock_threshold"])
         # Threshold 0 means no low alert, but out of stock always shows. Merged items are inactive, so active drops them.
-        if item["active"] and (left == 0 or (threshold and left <= threshold)):
+        if item["active"] and (item["id"] not in in_stock or (threshold and 0 < left <= threshold)):
             low.append(item["id"])
     return json_response(HTTPStatus.OK, {"stock": body, "low": sorted(low)})

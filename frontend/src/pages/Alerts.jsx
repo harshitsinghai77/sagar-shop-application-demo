@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api.js'
 import RecordWastageSheet from '../components/RecordWastageSheet.jsx'
 import { Badge, Button, EmptyState, Notice, PageHeader, Spinner, Toast } from '../components/ui.jsx'
-import { expiryText, formatDay, PACK_LABELS, packWord } from '../lib/format.js'
-import { useBatches, useExpiry, useItems, useStock } from '../lib/store.js'
+import { expiryText, formatDay, formatQty, packLabel, packWord } from '../lib/format.js'
+import { useBatches, useExpiry, useItems, useStock, stockLeft } from '../lib/store.js'
 
 const LEVELS = {
   expired: { label: 'Expired', tone: 'red' },
@@ -41,11 +41,11 @@ function ExpiringRow({ alert, busy, onToggleDiscount, onWaste }) {
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="flex flex-wrap items-center gap-2 font-medium">
-            {alert.item_name} <span className="font-normal text-zinc-500">{PACK_LABELS[alert.pack_size]}</span>
+            {alert.item_name} <span className="font-normal text-zinc-500">{packLabel(alert.pack_size)}</span>
             {alert.discount_marked && <Badge tone="amber">Discount</Badge>}
           </p>
           <p className="mt-0.5 text-sm text-zinc-600">
-            {alert.vendor_name} · {alert.packs_left} {packWord(alert.packs_left)} left
+            {alert.vendor_name} · {formatQty(stockLeft(alert), alert.pack_size)} left
           </p>
           <p className={`mt-0.5 text-sm ${expired ? 'font-medium text-red-600' : 'text-zinc-600'}`}>
             {formatDay(alert.expiry_date)} · {expiryText(alert.days_left)}
@@ -86,7 +86,7 @@ export default function Alerts({ me }) {
   const items = data && data.filter((i) => i.active)
   const lowIds = new Set(stock.totals.low ?? [])
   const lowItems = (data ?? []).filter((i) => i.active && lowIds.has(i.id))
-  const packsOf = (itemId) => (stock.data ?? []).filter((s) => s.item_id === itemId).reduce((sum, s) => sum + s.packs_left, 0)
+  const packsOf = (itemId) => (stock.data ?? []).filter((s) => s.item_id === itemId).reduce((sum, s) => sum + stockLeft(s), 0)
 
   async function toggleDiscount(alert) {
     setBusyId(alert.batch_id)

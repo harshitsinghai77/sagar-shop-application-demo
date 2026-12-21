@@ -2,7 +2,7 @@
   "title": "Item",
   "sections": [
     { "id": "main" },
-    { "id": "prices", "label": "Pack sizes and prices", "hint": "Fill a price for each size you sell. Leave the rest empty." },
+    { "id": "prices", "label": "Pack sizes and prices", "hint": "A price for each pack you sell, and optionally a price for any weight, like ₹1,000 for 750 g." },
     { "id": "alerts", "label": "Stock and expiry alerts", "collapsed": true },
     { "id": "status", "edit_only": true }
   ],

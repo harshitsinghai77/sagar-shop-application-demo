@@ -6,8 +6,8 @@ import StockSheet from '../components/StockSheet.jsx'
 import WastageSheet from '../components/WastageSheet.jsx'
 import WastageTab from '../components/WastageTab.jsx'
 import { Badge, EmptyState, Notice, PageHeader, SearchInput, Segmented, Spinner, Toast } from '../components/ui.jsx'
-import { PACK_LABELS } from '../lib/format.js'
-import { useItems, useStock, useWastage, useExpiry } from '../lib/store.js'
+import { formatQty, packLabel, sellSizes } from '../lib/format.js'
+import { stockLeft, useItems, useStock, useWastage, useExpiry } from '../lib/store.js'
 
 /** `#/stock/<item_id>` opens that item's stock sheet. Alerts links use this. */
 const readHashItemId = () => window.location.hash.match(/^#\/stock\/([^/]+)/)?.[1] ?? null
@@ -21,9 +21,9 @@ function SummaryChip({ label, value, tone }) {
   )
 }
 
-/** One active item: pack chips with packs left, expired packs shown apart, and a Low or Out badge when needed. */
-function ItemCard({ row, packsOf }) {
-  const { item, status, expired } = row
+/** One active item: a chip per sell size with what is left in its own unit, expired stock shown apart, and a Low or Out badge when needed. */
+function ItemCard({ row, packsOf, expiredOf }) {
+  const { item, status } = row
   return (
     <li>
       <a href={`#/stock/${item.id}`} className="flex items-center gap-3 px-4 py-3.5 hover:bg-zinc-50">
@@ -32,15 +32,15 @@ function ItemCard({ row, packsOf }) {
             <p className="font-medium">{item.name}</p>
             {status === 'low' && <Badge tone="amber">Low</Badge>}
             {status === 'out' && <Badge tone="red">Out</Badge>}
-            {expired > 0 && <Badge tone="red">{expired} expired</Badge>}
+            {sellSizes(item).map((size) => expiredOf(item.id, size) > 0 && <Badge key={size} tone="red">{formatQty(expiredOf(item.id, size), size)} expired</Badge>)}
           </div>
           <p className="mt-0.5 text-xs text-zinc-500">{item.category}</p>
           <div className="mt-1.5 flex flex-wrap gap-1.5">
-            {item.pack_sizes.map((pack) => {
-              const left = packsOf(item.id, pack.size)
+            {sellSizes(item).map((size) => {
+              const left = packsOf(item.id, size)
               return (
-                <span key={pack.size} className={`rounded-md px-2 py-0.5 text-xs font-medium ${left ? 'bg-zinc-100 text-zinc-800' : 'bg-zinc-50 text-zinc-400'}`}>
-                  {PACK_LABELS[pack.size]} · {left} left
+                <span key={size} className={`rounded-md px-2 py-0.5 text-xs font-medium ${left ? 'bg-zinc-100 text-zinc-800' : 'bg-zinc-50 text-zinc-400'}`}>
+                  {packLabel(size)} · {formatQty(left, size)} left
                 </span>
               )
             })}
@@ -81,23 +81,21 @@ export default function Stock({ me }) {
     wastage.reload()
   }, [])
 
-  const packMap = useMemo(() => new Map((stock.data ?? []).map((s) => [`${s.item_id}|${s.pack_size}`, s.packs_left])), [stock.data])
+  const packMap = useMemo(() => new Map((stock.data ?? []).map((s) => [`${s.item_id}|${s.pack_size}`, stockLeft(s)])), [stock.data])
   const packsOf = (itemId, packSize) => packMap.get(`${itemId}|${packSize}`) ?? 0
+  const expiredMap = useMemo(() => new Map((stock.data ?? []).map((s) => [`${s.item_id}|${s.pack_size}`, s.expired_packs ?? s.expired_grams ?? 0])), [stock.data])
+  const expiredOf = (itemId, packSize) => expiredMap.get(`${itemId}|${packSize}`) ?? 0
 
   const rows = useMemo(() => {
     const low = new Set(stock.totals.low ?? [])
     const totals = new Map()
-    const expired = new Map()
-    for (const s of stock.data ?? []) {
-      totals.set(s.item_id, (totals.get(s.item_id) ?? 0) + s.packs_left)
-      expired.set(s.item_id, (expired.get(s.item_id) ?? 0) + (s.expired_packs ?? 0))
-    }
+    for (const s of stock.data ?? []) totals.set(s.item_id, (totals.get(s.item_id) ?? 0) + stockLeft(s)) // only checked against 0, so packs and grams are not shown as one number
     return (items.data ?? [])
       .filter((item) => item.active && !item.merged_into)
       .map((item) => {
         const total = totals.get(item.id) ?? 0
         const status = total === 0 ? 'out' : low.has(item.id) ? 'low' : 'ok'
-        return { item, total, status, expired: expired.get(item.id) ?? 0 }
+        return { item, total, status }
       })
   }, [items.data, stock.data, stock.totals])
 
@@ -170,7 +168,7 @@ export default function Stock({ me }) {
           ) : (
             <ul className="divide-y divide-zinc-100 overflow-hidden rounded-xl bg-white ring-1 ring-zinc-200">
               {visible.map((row) => (
-                <ItemCard key={row.item.id} row={row} packsOf={packsOf} />
+                <ItemCard key={row.item.id} row={row} packsOf={packsOf} expiredOf={expiredOf} />
               ))}
             </ul>
           )}

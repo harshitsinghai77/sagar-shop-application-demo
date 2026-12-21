@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { BarChart, Line, Panel, StatCard } from '../components/ReportParts.jsx'
 import { ChartSkeleton, Segmented, Field, Input, EmptyState, Notice, PageHeader } from '../components/ui.jsx'
-import { addDays, formatDay, formatRupees, formatWeekday, PAYMENT_MODE_LABELS, packWord, profitTone, todayIST, WASTE_REASON_LABELS } from '../lib/format.js'
+import { addDays, formatDay, formatQty, formatRupees, formatWeekday, PAYMENT_MODE_LABELS, packWord, profitTone, todayIST, WASTE_REASON_LABELS } from '../lib/format.js'
 import { PRESETS, presetRange, rangeProblem, useReport } from '../lib/reports.js'
 
 const TOP_N = 5
@@ -63,12 +63,16 @@ export default function Reports() {
   )
 }
 
+/** Sold and wasted quantities of one report row: grams for a loose item (unit g), packs otherwise. */
+const soldOf = (row) => (row.unit === 'g' ? formatQty(row.grams_sold, 'loose') : `${row.packs_sold} ${packWord(row.packs_sold)}`)
+const wastedOf = (row) => (row.unit === 'g' ? formatQty(row.wastage_grams, 'loose') : `${row.wastage_packs} ${packWord(row.wastage_packs)}`)
+
 function ReportBody({ data, range }) {
   const s = data.summary
-  const sold = data.items.filter((i) => i.packs_sold > 0)
+  const sold = data.items.filter((i) => i.packs_sold > 0 || i.grams_sold > 0)
   const topItems = sold.slice(0, TOP_N)
   const lowestItems = sold.slice(TOP_N).slice(-TOP_N).reverse()
-  const wasted = data.items.filter((i) => i.wastage_packs > 0).sort((a, b) => b.wastage_paise - a.wastage_paise).slice(0, TOP_N)
+  const wasted = data.items.filter((i) => i.wastage_packs > 0 || i.wastage_grams > 0).sort((a, b) => b.wastage_paise - a.wastage_paise).slice(0, TOP_N)
   const reasons = Object.entries(data.wastage_by_reason).sort(([, a], [, b]) => b.loss_paise - a.loss_paise)
   const vendors = data.vendors.filter((v) => v.packs_bought || v.wastage_packs || v.complaints).sort((a, b) => b.packs_bought - a.packs_bought)
   const discounted = data.discounts.by_item.slice(0, TOP_N)
@@ -85,7 +89,7 @@ function ReportBody({ data, range }) {
 
   return (
     <div className="space-y-6">
-      <Panel title="Profit and loss" subtitle={`${s.sale_count} ${s.sale_count === 1 ? 'sale' : 'sales'}, ${s.packs_sold} ${packWord(s.packs_sold)} sold`}>
+      <Panel title="Profit and loss" subtitle={`${s.sale_count} ${s.sale_count === 1 ? 'sale' : 'sales'}, ${s.packs_sold} ${packWord(s.packs_sold)} sold${s.grams_sold ? `, ${formatQty(s.grams_sold, 'loose')} loose sold` : ''}`}>
         <p className="text-sm text-zinc-500">Net profit</p>
         <p className={`text-3xl font-semibold tabular-nums sm:text-4xl ${profitTone(s.net_profit_paise)}`}>{formatRupees(s.net_profit_paise)}</p>
         <dl className="mt-4 divide-y divide-zinc-100 text-sm">
@@ -123,7 +127,7 @@ function ReportBody({ data, range }) {
           ) : (
             <ul className="divide-y divide-zinc-100">
               {topItems.map((item) => (
-                <Line key={item.item_id} label={item.item_name} sub={`${item.packs_sold} ${packWord(item.packs_sold)} sold, profit ${formatRupees(item.profit_paise)}`} value={formatRupees(item.sales_paise)} />
+                <Line key={item.item_id} label={item.item_name} sub={`${soldOf(item)} sold, profit ${formatRupees(item.profit_paise)}`} value={formatRupees(item.sales_paise)} />
               ))}
             </ul>
           )}
@@ -135,7 +139,7 @@ function ReportBody({ data, range }) {
           ) : (
             <ul className="divide-y divide-zinc-100">
               {lowestItems.map((item) => (
-                <Line key={item.item_id} label={item.item_name} sub={`${item.packs_sold} ${packWord(item.packs_sold)} sold, profit ${formatRupees(item.profit_paise)}`} value={formatRupees(item.sales_paise)} tone={profitTone(item.profit_paise)} />
+                <Line key={item.item_id} label={item.item_name} sub={`${soldOf(item)} sold, profit ${formatRupees(item.profit_paise)}`} value={formatRupees(item.sales_paise)} tone={profitTone(item.profit_paise)} />
               ))}
             </ul>
           )}
@@ -149,7 +153,7 @@ function ReportBody({ data, range }) {
           ) : (
             <ul className="divide-y divide-zinc-100">
               {reasons.map(([reason, r]) => (
-                <Line key={reason} label={WASTE_REASON_LABELS[reason] ?? reason} sub={`${r.packs} ${packWord(r.packs)}`} value={formatRupees(r.loss_paise)} />
+                <Line key={reason} label={WASTE_REASON_LABELS[reason] ?? reason} sub={[formatQty(r.packs, 'pack'), r.grams ? formatQty(r.grams, 'loose') : ''].filter(Boolean).join(' · ')} value={formatRupees(r.loss_paise)} />
               ))}
             </ul>
           )}
@@ -161,7 +165,7 @@ function ReportBody({ data, range }) {
           ) : (
             <ul className="divide-y divide-zinc-100">
               {wasted.map((item) => (
-                <Line key={item.item_id} label={item.item_name} sub={`${item.wastage_packs} ${packWord(item.wastage_packs)} wasted`} value={formatRupees(item.wastage_paise)} />
+                <Line key={item.item_id} label={item.item_name} sub={`${wastedOf(item)} wasted`} value={formatRupees(item.wastage_paise)} />
               ))}
             </ul>
           )}

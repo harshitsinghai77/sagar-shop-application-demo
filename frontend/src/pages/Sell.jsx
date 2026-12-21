@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import BillStrip from '../components/BillStrip.jsx'
 import SaleCart from '../components/SaleCart.jsx'
 import SaleSheet from '../components/SaleSheet.jsx'
 import SalesPanel from '../components/SalesPanel.jsx'
 import { Notice, PageHeader, Spinner, Toast } from '../components/ui.jsx'
+import { addBill, closeBill, packsHeldElsewhere, selectBill, useBills } from '../lib/bills.js'
 import { formatRupees, todayIST } from '../lib/format.js'
-import { useExpiry, useItems, useSales, useStock, useBatches } from '../lib/store.js'
+import { stockLeft, useExpiry, useItems, useSales, useStock, useBatches } from '../lib/store.js'
 
 /** `#/sell/<id>` opens that sale's sheet. */
 const readHashSaleId = () => window.location.hash.match(/^#\/sell\/([^/]+)/)?.[1] ?? null
@@ -23,6 +25,9 @@ export default function Sell({ me }) {
   const [openId, setOpenId] = useState(readHashSaleId)
   const [toast, setToast] = useState('')
   const clearToast = useCallback(() => setToast(''), [])
+  const { bills, activeId } = useBills()
+  const held = useMemo(() => packsHeldElsewhere(bills, activeId), [bills, activeId])
+  const active = bills.find((b) => b.id === activeId)
 
   useEffect(() => {
     const onHash = () => setOpenId(readHashSaleId())
@@ -36,8 +41,9 @@ export default function Sell({ me }) {
     batches.reload()
   }, [])
 
-  const stockMap = useMemo(() => new Map((stock.data ?? []).map((s) => [`${s.item_id}|${s.pack_size}`, s.packs_left])), [stock.data])
-  const packsLeft = (itemId, packSize) => stockMap.get(`${itemId}|${packSize}`) ?? 0
+  const stockMap = useMemo(() => new Map((stock.data ?? []).map((s) => [`${s.item_id}|${s.pack_size}`, stockLeft(s)])), [stock.data])
+  // Packs in other open bills on this device are not left for this one. The server check at save is still the final word.
+  const packsLeft = (itemId, packSize) => Math.max(0, (stockMap.get(`${itemId}|${packSize}`) ?? 0) - (held.get(`${itemId}|${packSize}`) ?? 0))
 
   // EXP-4: a pack with a discount-marked batch that is still sellable shows a Discount tag.
   const markedMap = useMemo(
@@ -53,7 +59,8 @@ export default function Sell({ me }) {
     sales.reload()
   }
 
-  function onSaved(sale) {
+  function onSaved(sale, billId) {
+    closeBill(billId)
     setToast(`Sale saved · ${formatRupees(sale.total_paise)}`)
     refresh()
   }
@@ -65,8 +72,9 @@ export default function Sell({ me }) {
   return (
     <>
       <PageHeader title="Sell" subtitle="Counter sales" />
+      <BillStrip bills={bills} activeId={activeId} onSelect={selectBill} onNew={addBill} />
       <div className="md:grid md:grid-cols-[minmax(0,1fr)_22rem] md:items-start md:gap-6">
-        <SaleCart items={items.data} packsLeft={packsLeft} isMarked={isMarked} onSaved={onSaved} refresh={refresh} />
+        <SaleCart key={active.id} bill={active} items={items.data} packsLeft={packsLeft} isMarked={isMarked} onSaved={onSaved} refresh={refresh} />
         <SalesPanel sales={sales} day={day} onDayChange={setDay} isOwner={isOwner} discounted={discounted} onDiscountedChange={setDiscountedOnly} />
       </div>
       {openId && <SaleSheet key={openId} id={openId} isOwner={isOwner} onClose={() => (window.location.hash = '#/sell')} onChanged={refresh} />}
