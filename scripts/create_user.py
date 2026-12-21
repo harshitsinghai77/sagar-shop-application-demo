@@ -2,8 +2,8 @@
 
     python -m scripts.create_user <username> <owner|staff>
 
-Generates a temporary password. The user sets their own password at first sign-in.
-The temporary password is written to .cache/users/<username>.txt (git-ignored), never printed.
+Generates a password that the admin sets. It is permanent, so the user never changes it.
+The password is written to .cache/users/<username>.txt (git-ignored), never printed.
 """
 
 import json
@@ -37,6 +37,8 @@ def main(username: str, group: str) -> None:
     cognito.admin_create_user(
         UserPoolId=OUTPUTS["UserPoolId"], Username=username, TemporaryPassword=password, MessageAction="SUPPRESS"
     )
+    # The app has no change-password screen, so the password is permanent from the start.
+    cognito.admin_set_user_password(UserPoolId=OUTPUTS["UserPoolId"], Username=username, Password=password, Permanent=True)
     cognito.admin_add_user_to_group(UserPoolId=OUTPUTS["UserPoolId"], Username=username, GroupName=group)
     print(f"created {username} in {group}; temporary password saved to {out.relative_to(ROOT)}")
 
