@@ -48,18 +48,11 @@ export async function signIn(username, password) {
     AuthParameters: { USERNAME: username, PASSWORD: password },
   })
   if (data.ChallengeName === 'NEW_PASSWORD_REQUIRED') {
-    return { challenge: 'NEW_PASSWORD_REQUIRED', session: data.Session, username }
+    // The owner sets the password; the app never does it.
+    const error = new Error('Ask the owner to set your password.')
+    error.code = 'NewPasswordRequired'
+    throw error
   }
-  return { tokens: saveTokens(data.AuthenticationResult) }
-}
-
-export async function setNewPassword(username, newPassword, session) {
-  const data = await cognito('RespondToAuthChallenge', {
-    ChallengeName: 'NEW_PASSWORD_REQUIRED',
-    ClientId: COGNITO_CLIENT_ID,
-    Session: session,
-    ChallengeResponses: { USERNAME: username, NEW_PASSWORD: newPassword },
-  })
   return { tokens: saveTokens(data.AuthenticationResult) }
 }
 
