@@ -20,7 +20,6 @@ const freeNumber = (bills) => {
   return n
 }
 
-/** "Sharma ji" when labelled, otherwise "Bill 2". */
 export const billName = (bill) => bill.label.trim() || `Bill ${bill.n}`
 
 export const billTotal = (bill) => bill.lines.reduce((sum, line) => sum + lineTotal(line), 0)

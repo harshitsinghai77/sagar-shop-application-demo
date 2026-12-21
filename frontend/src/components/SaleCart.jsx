@@ -377,7 +377,7 @@ export default function SaleCart({ bill, items, packsLeft, isMarked, onSaved, re
       <div className="space-y-4 p-4 md:p-5">
         <div className="flex items-end gap-3">
           <Field label="Name or note (optional)" className="min-w-0 flex-1">
-            <Input name="bill_label" maxLength={30} placeholder="e.g. Sharma ji or red bag" value={bill.label} onChange={(e) => updateBill(bill.id, () => ({ label: e.target.value }))} />
+            <Input name="bill_label" maxLength={30} placeholder="e.g. Name or red bag" value={bill.label} onChange={(e) => updateBill(bill.id, () => ({ label: e.target.value }))} />
           </Field>
           {(lines.length > 0 || bills.length > 1) && (
             <Button variant="ghost" className="shrink-0" onClick={discard}>
