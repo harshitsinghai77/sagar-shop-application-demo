@@ -10,7 +10,7 @@ from typing import Any
 from unittest import mock
 
 import scripts.local_server  # noqa: F401  sets the boto3 session and table names
-from backend import db, expiry, items, purchases
+from backend import db, expiry, items, purchases, sales
 from backend.app import lambda_handler
 from backend.web import ApiError
 
@@ -47,6 +47,33 @@ assert items.pack_options({"id": "x", "sold_loose": True, "pack_sizes": [{"size"
 assert items.sold_as(PACKED) == "in 250g" and items.sold_as(WEIGHT_ONLY) == "by weight"
 assert items.sold_as(BOTH) == "in 250g or by weight"
 assert items.loose_price(WEIGHT_ONLY) == (80000, 1000) and items.loose_price(PACKED) is None
+
+# Price maths for a weight price: grams from an amount, amount from grams, and the discount (SELL-8, SELL-9, PL-3).
+LOOSE_750 = {"id": "x1", "name": "Kaju", "price_paise": 100000, "price_grams": 750}
+LEGACY_KG = {"id": "x2", "name": "Badam", "price_per_kg_paise": 80000}
+assert items.loose_price(LOOSE_750) == (100000, 750)
+assert items.money_for("loose", 750, 100000, 750) == 100000, "750 g at Rs 1000 per 750 g"
+assert items.money_for("loose", 1, 100000, 750) == 133, "1 g at Rs 1000 per 750 g is 133.33 paise, half up to 133"
+assert items.money_for("loose", 1, 500) == 1 and items.money_for("loose", 1, 499) == 0, "default 1000 g, half up"
+assert items.money_for("loose", 333, 80000) == 26640, "legacy Rs 800 per kg, 333 g"
+assert items.money_for("500g", 3, 45000) == 135000, "packs are not rounded"
+line = sales._loose_line(LOOSE_750, {"item_id": "x1", "pack_size": "loose", "amount_paise": 10000}, 1)
+assert (line["quantity"], line["line_total_paise"]) == (75, 10000), "Rs 100 at Rs 1000 per 750 g is 75 g"
+line = sales._loose_line(LEGACY_KG, {"item_id": "x2", "pack_size": "loose", "amount_paise": 10000}, 1)
+assert line["quantity"] == 125, "Rs 100 at Rs 800 per kg is 125 g"
+raises("that amount buys less than 1 g", sales._loose_line, LOOSE_750, {"item_id": "x1", "pack_size": "loose", "amount_paise": 1}, 1)
+raises("a free loose item", sales._loose_line, {**LOOSE_750, "price_paise": 0}, {"item_id": "x1", "pack_size": "loose", "amount_paise": 100}, 1)
+line = sales._loose_line(LEGACY_KG, {"item_id": "x2", "pack_size": "loose", "quantity": 333}, 1)
+assert line["line_total_paise"] == 26640 and line["price_grams"] == 1000, line
+line = sales._loose_line(LOOSE_750, {"item_id": "x1", "pack_size": "loose", "quantity": 375, "charged_price_paise": 90000}, 1)
+assert line["line_total_paise"] == 45000 and line["standard_price_paise"] == 100000, "375 g at Rs 900 per 750 g"
+assert sales.line_discount_paise(line) == 5000, "Rs 100 off per 750 g, for 375 g"
+half = {"pack_size": "loose", "quantity": 1, "standard_price_paise": 100000, "charged_price_paise": 99625, "price_grams": 750}
+assert sales.line_discount_paise(half) == 1, "375 paise per 750 g for 1 g is 0.5, half up to 1"
+legacy_line = {"pack_size": "loose", "quantity": 500, "standard_price_paise": 80000, "charged_price_paise": 70000}
+assert sales.line_discount_paise(legacy_line) == 5000, "lines saved before price_grams count per 1000 g"
+packed = {"pack_size": "500g", "quantity": 3, "standard_price_paise": 45000, "charged_price_paise": 40000}
+assert sales.line_discount_paise(packed) == 15000, "pack lines unchanged"
 
 # Validation of the item body: both, weight only, packs only, neither, and the legacy alias.
 both_fields = items._fields({**BASE, "pack_sizes": [PACK_INPUT], "price_paise": 100000, "price_grams": 750})

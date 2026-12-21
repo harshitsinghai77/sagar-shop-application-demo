@@ -3,6 +3,7 @@ python -m scripts.check_loose
 
 Every record is named "M9 TEST <run>". Cleanup uses the API only: sales and wastage are voided, buys are
 deleted (soft), items and vendors are deactivated. Audit records stay, because the Lambda cannot delete them.
+Writes to the live tables: run it only after the backend in this branch is deployed.
 """
 
 import json
@@ -72,12 +73,12 @@ try:
 
     # --- Items. A loose item is priced per kg and has no pack sizes.
     status, loose = call("POST /api/items", body={
-        "name": f"{NAME} Kaju", "category": "Check", "shelf_life_days": 10, "sold_loose": True, "price_per_kg_paise": 80000,
+        "name": f"{NAME} Kaju", "category": "Check", "shelf_life_days": 10, "price_paise": 80000, "price_grams": 1000,
     })
     assert status == 201 and loose["sold_loose"] is True and loose["price_per_kg_paise"] == 80000, loose
     assert "pack_sizes" not in loose, loose
     items_made.append((loose["id"], {"name": loose["name"], "category": "Check", "shelf_life_days": 10,
-                                     "sold_loose": True, "price_per_kg_paise": 80000}))
+                                     "price_paise": 80000, "price_grams": 1000}))
 
     # A packed item with fixed and custom weights. Custom 1000 g is stored as the same label as the fixed 1kg.
     packed_pack_sizes = [
