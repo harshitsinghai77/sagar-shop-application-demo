@@ -1,6 +1,6 @@
 /**
  * Renders a form from a JSON definition in src/forms/*.json.
- * Field types: text, textarea, integer, money, kg (weight stored as grams, typed in kg), phone, boolean, select, prices,
+ * Field types: text, textarea, integer, phone, boolean, select, prices (pack sizes, custom weights and an any-weight price),
  * lookup (type-ahead over existing values; the page supplies options via the lookups prop).
  * To add a field, add it to the JSON. The backend must also accept the new key
  * (backend/items.py or backend/vendors.py), since it only stores fields it validates.
@@ -9,13 +9,10 @@ import { useState } from 'react'
 import Combobox from './Combobox.jsx'
 import { ChevronIcon, XIcon } from './icons.jsx'
 import { Button, Field, Input, Select, Textarea, Toggle } from './ui.jsx'
-import { formatQty, kgText, parseKg, toPaise, toRupeesText } from '../lib/format.js'
+import { formatQty, kgText, loosePrice, parseKg, toPaise, toRupeesText } from '../lib/format.js'
 
 export const PHONE = /^\+?[0-9 ]{7,15}$/
 const MAX_CUSTOM_GRAMS = 50_000 // custom pack weight, 50 kg (server limit)
-
-/** A field with `when` shows only while that boolean field is on. `unless` hides it while on. */
-export const isShown = (field, values) => (!field.when || values[field.when]) && (!field.unless || !values[field.unless])
 
 /** Grams from a pack label such as "750g" or "1.2kg". Null for a label that is not a weight. */
 const gramsOfLabel = (size) => (size.endsWith('kg') ? parseKg(size.slice(0, -2)) : Number(size.slice(0, -1)))
@@ -30,19 +27,17 @@ export function initialValues(schema, record) {
           return [field.key, value ?? false]
         case 'integer':
           return [field.key, value === undefined || value === null ? '' : String(value)]
-        case 'money':
-          return [field.key, value === undefined || value === null ? '' : toRupeesText(value)]
-        case 'kg': // stored as grams, edited as kg text
-          return [field.key, value === undefined || value === null ? '' : kgText(value)]
         case 'prices': {
-          // fixed: price text per listed size. custom: weights typed by the user, each with its price text.
+          // fixed: price text per listed size. custom: weights typed by the user, each with its price text. weight: the any-weight price text and its kg text.
           const fixed = Object.fromEntries(field.options.map((o) => [o.value, '']))
           const custom = []
           for (const p of value || []) {
             if (Object.hasOwn(fixed, p.size)) fixed[p.size] = toRupeesText(p.price_paise)
             else custom.push({ key: String(p.weight_g ?? gramsOfLabel(p.size)), grams: p.weight_g ?? gramsOfLabel(p.size), price: toRupeesText(p.price_paise) })
           }
-          return [field.key, { fixed, custom }]
+          const weight = record && loosePrice(record)
+          const anyWeight = weight ? { price: toRupeesText(weight.paise), kg: kgText(weight.grams) } : { price: '', kg: '1' }
+          return [field.key, { fixed, custom, weight: anyWeight }]
         }
         default:
           return [field.key, value ?? '']
@@ -58,7 +53,6 @@ export function toBody(schema, values, { isEdit }) {
   for (const field of schema.fields) {
     if (field.edit_only && !isEdit) continue
     if (sectionOf(schema, field)?.edit_only && !isEdit) continue
-    if (!isShown(field, values)) continue
     const value = values[field.key]
     const empty = typeof value === 'string' && !value.trim()
     switch (field.type) {
@@ -77,26 +71,6 @@ export function toBody(schema, values, { isEdit }) {
         else body[field.key] = n
         break
       }
-      case 'money': {
-        if (empty) {
-          if (field.required) errors[field.key] = 'Required'
-          break
-        }
-        const paise = toPaise(value)
-        if (paise === null) errors[field.key] = 'Enter an amount like 450 or 450.50'
-        else body[field.key] = paise
-        break
-      }
-      case 'kg': {
-        if (empty) {
-          if (field.required) errors[field.key] = 'Required'
-          break
-        }
-        const grams = parseKg(value)
-        if (grams === null) errors[field.key] = 'Enter a weight in kg, like 0.75'
-        else body[field.key] = grams
-        break
-      }
       case 'prices': {
         const packs = []
         for (const option of field.options) {
@@ -111,7 +85,14 @@ export function toBody(schema, values, { isEdit }) {
           if (!paise) errors[`${field.key}.${custom.key}`] = 'Invalid price'
           else packs.push({ weight_g: custom.grams, price_paise: paise })
         }
-        if (field.required && !packs.length && !Object.keys(errors).some((k) => k.startsWith(`${field.key}.`))) errors[field.key] = 'Add a price for at least one size'
+        // A blank any-weight price means the item is not sold by weight, so price_paise and price_grams are only sent when it is filled.
+        const anyWeight = value.weight.price.trim()
+        const grams = parseKg(value.weight.kg)
+        if (anyWeight && !toPaise(anyWeight)) errors[`${field.key}.weight`] = 'Invalid price'
+        else if (anyWeight && !grams) errors[`${field.key}.weight`] = 'Enter a weight in kg, like 1'
+        else if (anyWeight) Object.assign(body, { price_paise: toPaise(anyWeight), price_grams: grams })
+        const hasErrors = Object.keys(errors).some((k) => k.startsWith(`${field.key}.`))
+        if (field.required && !packs.length && !anyWeight && !hasErrors) errors[field.key] = 'Add a pack price or a price for any weight.'
         body[field.key] = packs
         break
       }
@@ -220,7 +201,44 @@ function CustomWeightAdder({ taken, onAdd }) {
   )
 }
 
-/** Pack sizes: fixed sizes with a price field each, then custom weights the user added. Fixed sizes come from the field's options. */
+/** SELL-8: one price for any weight, like 1,000 for 750 g. A blank price means the item is not sold by weight. */
+function WeightRow({ value, onChange, error }) {
+  return (
+    <div className="px-3 py-2">
+      <div className="flex items-center gap-2">
+        <span className="w-20 text-sm text-zinc-700">Any weight</span>
+        <div className="relative flex-1">
+          <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-zinc-400">₹</span>
+          <Input
+            name="weight_price"
+            value={value.price}
+            onChange={(e) => onChange({ ...value, price: e.target.value })}
+            inputMode="decimal"
+            placeholder="Price"
+            className="pl-7"
+            aria-invalid={!!error || undefined}
+            aria-label="Price for any weight"
+          />
+        </div>
+        <span className="text-sm text-zinc-500">for</span>
+        <div className="relative w-24">
+          <Input
+            name="weight_kg"
+            value={value.kg}
+            onChange={(e) => onChange({ ...value, kg: e.target.value })}
+            inputMode="decimal"
+            className="pr-9 text-right"
+            aria-label="Weight in kg"
+          />
+          <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-sm text-zinc-400">kg</span>
+        </div>
+      </div>
+      {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
+    </div>
+  )
+}
+
+/** Pack sizes: fixed sizes with a price field each, then custom weights the user added, then the any-weight price. Fixed sizes come from the field's options. */
 function PackPrices({ field, value, onChange, errors, error }) {
   const fixedGrams = field.options.map((o) => gramsOfLabel(o.value)).filter(Number.isInteger)
   const taken = [...fixedGrams, ...value.custom.map((c) => c.grams)]
@@ -247,6 +265,7 @@ function PackPrices({ field, value, onChange, errors, error }) {
           />
         ))}
         <CustomWeightAdder taken={taken} onAdd={(row) => onChange({ ...value, custom: [...value.custom, row] })} />
+        <WeightRow value={value.weight} onChange={(weight) => onChange({ ...value, weight })} error={errors[`${field.key}.weight`]} />
       </div>
       {error && <p className="mt-1.5 text-sm text-red-600">{error}</p>}
     </>
@@ -297,15 +316,8 @@ function FieldInput({ field, value, onChange, error, errors, lookup, autoFocus }
           </Select>
         )
       else {
-        const inputMode = { integer: 'numeric', money: 'decimal', kg: 'decimal', phone: 'tel' }[field.type]
+        const inputMode = { integer: 'numeric', phone: 'tel' }[field.type]
         control = <Input {...common} inputMode={inputMode} type={field.type === 'phone' ? 'tel' : 'text'} />
-        if (field.type === 'money')
-          control = (
-            <div className="relative">
-              <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-zinc-400">₹</span>
-              <Input {...common} inputMode="decimal" className="pl-7" />
-            </div>
-          )
       }
       return (
         <Field label={field.label} hint={field.hint} error={error} className={WIDTHS[field.width || 'full']}>
@@ -325,7 +337,7 @@ export default function SchemaForm({ schema, values, onChange, errors = {}, isEd
       {sections
         .filter((section) => isEdit || !section.edit_only)
         .map((section) => {
-          const fields = schema.fields.filter((f) => f.section === section.id && (isEdit || !f.edit_only) && isShown(f, values))
+          const fields = schema.fields.filter((f) => f.section === section.id && (isEdit || !f.edit_only))
           if (!fields.length) return null
           const grid = (
             <div className="grid grid-cols-6 gap-3">

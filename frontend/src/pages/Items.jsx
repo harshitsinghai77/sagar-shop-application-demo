@@ -10,8 +10,7 @@ import { formatRupees, loosePrice, loosePriceText, packLabel } from '../lib/form
 import { useItems } from '../lib/store.js'
 
 function ItemForm({ item, items, categories, onSaved, onOpenItem }) {
-  const loose = item && loosePrice(item)
-  const [values, setValues] = useState(() => initialValues(itemSchema, item && { ...item, price_paise: loose.paise, price_grams: loose.grams }))
+  const [values, setValues] = useState(() => initialValues(itemSchema, item))
   const [errors, setErrors] = useState({})
   const [serverError, setServerError] = useState('')
   const [similar, setSimilar] = useState(null)
@@ -149,16 +148,15 @@ function ItemDetails({ item }) {
       <div className="col-span-2">
         <dt className="mb-1 text-zinc-500">Prices</dt>
         <dd className="flex flex-wrap gap-2">
-          {item.sold_loose ? (
-            <span className="rounded-md bg-zinc-100 px-2 py-1">
-              Loose · <span className="font-medium">{loosePriceText(item)}</span>
+          {item.pack_sizes.map((p) => (
+            <span key={p.size} className="rounded-md bg-zinc-100 px-2 py-1">
+              {packLabel(p.size)} · <span className="font-medium">{formatRupees(p.price_paise)}</span>
             </span>
-          ) : (
-            item.pack_sizes.map((p) => (
-              <span key={p.size} className="rounded-md bg-zinc-100 px-2 py-1">
-                {packLabel(p.size)} · <span className="font-medium">{formatRupees(p.price_paise)}</span>
-              </span>
-            ))
+          ))}
+          {loosePrice(item) && (
+            <span className="rounded-md bg-zinc-100 px-2 py-1">
+              Any weight <span className="font-medium">{loosePriceText(item)}</span>
+            </span>
           )}
         </dd>
       </div>
@@ -287,15 +285,12 @@ export default function Items({ me }) {
                   </div>
                   <p className="mt-0.5 text-xs text-zinc-500">{item.category}</p>
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
-                    {item.sold_loose ? (
-                      <span className="rounded-md bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-800">Loose {loosePriceText(item)}</span>
-                    ) : (
-                      item.pack_sizes.map((p) => (
-                        <span key={p.size} className="rounded-md bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-800">
-                          {packLabel(p.size)} {formatRupees(p.price_paise)}
-                        </span>
-                      ))
-                    )}
+                    {item.pack_sizes.map((p) => (
+                      <span key={p.size} className="rounded-md bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-800">
+                        {packLabel(p.size)} {formatRupees(p.price_paise)}
+                      </span>
+                    ))}
+                    {loosePrice(item) && <span className="rounded-md bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-800">Any weight {loosePriceText(item)}</span>}
                   </div>
                 </div>
                 <ChevronIcon className="size-4 shrink-0 text-zinc-300" />

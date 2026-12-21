@@ -93,11 +93,14 @@ export function paiseForGrams(grams, price, perGrams = 1000) {
 /** Whole grams that an amount buys at `price` paise per `perGrams` grams, rounded down so the shop never gives more than it charges for. */
 export const gramsForPaise = (paise, price, perGrams = 1000) => divide(paise * perGrams, price).q
 
-/** A loose item's price: paise for `grams`. Items saved before price_grams existed only have price_per_kg_paise, read as per 1000 g. */
+/** An item's any-weight price: { paise, grams }, or null when it is not sold by weight. Items saved before price_grams existed only have price_per_kg_paise, read as per 1000 g. */
 export function loosePrice(item) {
-  if (item.price_paise == null) return { paise: item.price_per_kg_paise, grams: 1000 }
+  if (item.price_paise == null) return item.price_per_kg_paise == null ? null : { paise: item.price_per_kg_paise, grams: 1000 }
   return { paise: item.price_paise, grams: item.price_grams ?? 1000 }
 }
+
+/** Stock units an item is sold in: its pack sizes, then 'loose' when it has a weight price. */
+export const sellSizes = (item) => [...item.pack_sizes.map((p) => p.size), ...(loosePrice(item) ? ['loose'] : [])]
 
 /** "kg" for 1000 g, otherwise the weight, e.g. "750 g". */
 export const perWeightText = (grams) => (grams === 1000 ? 'kg' : formatQty(grams, 'loose'))

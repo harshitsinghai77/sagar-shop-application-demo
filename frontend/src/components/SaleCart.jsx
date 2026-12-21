@@ -192,30 +192,12 @@ function LooseLine({ line, left, onChange, onRemove }) {
 }
 
 /** Pack chips for the picked item, each with its standard price, packs left and a Discount tag when marked (EXP-4). A loose item gets one by-weight choice. */
+/** Pack chips for the picked item, each with its standard price, packs left and a Discount tag when marked (EXP-4). A weight price adds a By weight chip (SELL-8). */
 function PackChoices({ item, packsLeft, isMarked, onPick, onAddLoose }) {
-  if (item.sold_loose) {
-    const left = packsLeft(item.id, 'loose')
-    return (
-      <div className="rounded-xl bg-zinc-50 p-3">
-        <div className="flex items-center justify-between gap-2">
-          <p className="font-medium">{item.name}</p>
-          {left === 0 && <Badge tone="red">Out of stock</Badge>}
-        </div>
-        <div className="mt-3 flex flex-wrap gap-2">
-          <button
-            type="button"
-            disabled={left === 0}
-            onClick={onAddLoose}
-            className="flex min-w-28 flex-col items-start rounded-lg bg-white px-3 py-2 text-left ring-1 ring-inset ring-zinc-200 transition hover:ring-zinc-400 disabled:opacity-50"
-          >
-            <span className="text-sm font-semibold">By weight · {loosePriceText(item)}</span>
-            <span className="text-xs text-zinc-500">{left === 0 ? 'Out of stock' : `${formatQty(left, 'loose')} left`}</span>
-          </button>
-        </div>
-      </div>
-    )
-  }
-  const allOut = item.pack_sizes.every((p) => packsLeft(item.id, p.size) === 0)
+  const weight = loosePrice(item)
+  const weightLeft = weight ? packsLeft(item.id, 'loose') : 0
+  const allOut = weightLeft === 0 && item.pack_sizes.every((p) => packsLeft(item.id, p.size) === 0)
+  const chip = 'flex min-w-28 flex-col items-start rounded-lg bg-white px-3 py-2 text-left ring-1 ring-inset ring-zinc-200 transition hover:ring-zinc-400 disabled:opacity-50'
   return (
     <div className="rounded-xl bg-zinc-50 p-3">
       <div className="flex items-center justify-between gap-2">
@@ -226,13 +208,7 @@ function PackChoices({ item, packsLeft, isMarked, onPick, onAddLoose }) {
         {item.pack_sizes.map((pack) => {
           const left = packsLeft(item.id, pack.size)
           return (
-            <button
-              key={pack.size}
-              type="button"
-              disabled={left === 0}
-              onClick={() => onPick(pack)}
-              className="flex min-w-28 flex-col items-start rounded-lg bg-white px-3 py-2 text-left ring-1 ring-inset ring-zinc-200 transition hover:ring-zinc-400 disabled:opacity-50"
-            >
+            <button key={pack.size} type="button" disabled={left === 0} onClick={() => onPick(pack)} className={chip}>
               <span className="text-sm font-semibold">
                 {packLabel(pack.size)} · {formatRupees(pack.price_paise)}
               </span>
@@ -243,6 +219,12 @@ function PackChoices({ item, packsLeft, isMarked, onPick, onAddLoose }) {
             </button>
           )
         })}
+        {weight && (
+          <button type="button" disabled={weightLeft === 0} onClick={onAddLoose} className={chip}>
+            <span className="text-sm font-semibold">By weight · {loosePriceText(item)}</span>
+            <span className="text-xs text-zinc-500">{weightLeft === 0 ? 'Out of stock' : `${formatQty(weightLeft, 'loose')} left`}</span>
+          </button>
+        )}
       </div>
     </div>
   )

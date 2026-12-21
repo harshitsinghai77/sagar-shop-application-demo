@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api.js'
-import { addDays, formatDay, formatQty, formatRupees, packLabel, todayIST, utcIsoToIst } from '../lib/format.js'
+import { addDays, formatDay, formatQty, formatRupees, packLabel, sellSizes, todayIST, utcIsoToIst } from '../lib/format.js'
 import { Badge, Button, Notice, Sheet, Spinner } from './ui.jsx'
 
 /** Expiry colour: red once expired, amber within two days (STOCK-1). */
@@ -106,14 +106,14 @@ export default function StockSheet({ item, isOwner, rev, onClose, onRecord, onCo
         <Spinner />
       ) : (
         <div className="space-y-6">
-          {(item.sold_loose ? [{ size: 'loose' }] : item.pack_sizes).map((pack) => {
-            const rows = (batches ?? []).filter((b) => b.item_id === item.id && b.pack_size === pack.size) // local server ignores ?item_id
+          {sellSizes(item).map((size) => {
+            const rows = (batches ?? []).filter((b) => b.item_id === item.id && b.pack_size === size) // local server ignores ?item_id
             const sellable = rows.filter((b) => b.expiry_date >= today).reduce((sum, b) => sum + b.quantity_left, 0)
             return (
-              <section key={pack.size}>
+              <section key={size}>
                 <div className="flex items-baseline justify-between gap-3 border-b border-zinc-100 pb-2">
-                  <h3 className="font-semibold">{pack.size === 'loose' ? 'Loose' : packLabel(pack.size)}</h3>
-                  <p className="text-sm text-zinc-600">{formatQty(sellable, pack.size)} left</p>
+                  <h3 className="font-semibold">{packLabel(size)}</h3>
+                  <p className="text-sm text-zinc-600">{formatQty(sellable, size)} left</p>
                 </div>
                 {rows.length === 0 ? (
                   <p className="py-4 text-sm text-zinc-500">None in stock. Record a buy to add packs.</p>
