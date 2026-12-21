@@ -94,6 +94,18 @@ with (
 assert items._listed(BOTH)["sold_loose"] is True and items._listed(PACKED)["sold_loose"] is False
 assert items._listed(LEGACY_LOOSE)["price_per_kg_paise"] == 50000
 
+# SELL-8: rows saved with no pack_sizes key come back with pack_sizes == [] from the list shape and the merge response.
+no_key = {"id": "n", "name": "Badam", "active": True, "price_paise": 80000, "price_grams": 1000, "version": 1}
+assert items._listed(no_key)["pack_sizes"] == []
+assert items._listed(PACKED)["pack_sizes"] == PACKED["pack_sizes"]
+target = {"id": "t", "name": "Kaju Katli", "active": True, "version": 3}
+with (
+    mock.patch.object(db, "get_item", side_effect=lambda kind, item_id: {"n": no_key, "t": target}[item_id]),
+    mock.patch.object(db, "save_with_audit", side_effect=lambda **kw: kw["item"]),
+):
+    status, got = call("POST /api/items/{id}/merge", {"into": "t", "version": 1}, {"id": "n"})
+assert status == 200 and got["pack_sizes"] == [] and got["active"] is False, got
+
 # Stock: low alerts count packs only, and an item is out only with no sellable packs and no sellable grams.
 day = expiry.today()
 future, past = "2999-01-01", "2000-01-01"

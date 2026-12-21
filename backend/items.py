@@ -177,6 +177,7 @@ def active_item(item_id: str) -> dict[str, Any]:
 def _listed(item: dict[str, Any]) -> dict[str, Any]:
     """The list shows a weight price as price_paise and price_grams. price_per_kg_paise stays for the UI, but only when the price is for 1000 g."""
     row = {key: value for key, value in item.items() if key != "price_per_kg_paise"}
+    row["pack_sizes"] = item.get("pack_sizes") or []  # rows saved before SELL-8 have no key
     row["sold_loose"] = is_loose(item)  # the UI still branches on this; it means the item has a weight price
     if (price := loose_price(item)) is not None:
         paise, grams = price
@@ -263,4 +264,4 @@ def merge_item(event: Event) -> Response:
         action="merge",
         extra=[target_unchanged],
     )
-    return json_response(HTTPStatus.OK, saved)
+    return json_response(HTTPStatus.OK, _listed(saved))
