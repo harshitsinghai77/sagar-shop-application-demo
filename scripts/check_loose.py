@@ -71,12 +71,12 @@ try:
     assert items.quantity_text(1, "500g") == "1 pack" and items.quantity_text(3, "500g") == "3 packs"
     assert [items.weight_label(g) for g in (750, 1000, 1200, 1250, 2000)] == ["750g", "1kg", "1.2kg", "1.25kg", "2kg"]
 
-    # --- Items. A loose item is priced per kg and has no pack sizes.
+    # --- Items. A loose item has a weight price and no pack sizes.
     status, loose = call("POST /api/items", body={
         "name": f"{NAME} Kaju", "category": "Check", "shelf_life_days": 10, "price_paise": 80000, "price_grams": 1000,
     })
-    assert status == 201 and loose["sold_loose"] is True and loose["price_per_kg_paise"] == 80000, loose
-    assert "pack_sizes" not in loose, loose
+    assert status == 201 and loose["price_paise"] == 80000 and loose["price_grams"] == 1000, loose
+    assert loose["pack_sizes"] == [], loose
     items_made.append((loose["id"], {"name": loose["name"], "category": "Check", "shelf_life_days": 10,
                                      "price_paise": 80000, "price_grams": 1000}))
 
@@ -91,7 +91,7 @@ try:
     status, packed = call("POST /api/items", body={
         "name": f"{NAME} Ladoo", "category": "Check", "shelf_life_days": 10, "pack_sizes": packed_pack_sizes,
     })
-    assert status == 201 and packed["sold_loose"] is False, packed
+    assert status == 201, packed
     assert [p["size"] for p in packed["pack_sizes"]] == ["500g", "750g", "1kg", "1.2kg", "piece"], packed["pack_sizes"]
     assert packed["pack_sizes"][3] == {"size": "1.2kg", "price_paise": 100000, "weight_g": 1200}, packed["pack_sizes"]
     items_made.append((packed["id"], {"name": packed["name"], "category": "Check", "shelf_life_days": 10,
@@ -105,11 +105,18 @@ try:
     vendors_made.append((vendor["id"], vendor["name"]))
 
     base_item = {"name": f"{NAME} Bad", "category": "Check", "shelf_life_days": 10}
-    expect_error(400, "no pack sizes", "POST /api/items", body={**base_item, "sold_loose": True, "price_per_kg_paise": 1,
-                                                              "pack_sizes": [{"size": "250g", "price_paise": 1}]})
-    expect_error(400, "price_per_kg_paise is required", "POST /api/items", body={**base_item, "sold_loose": True})
-    expect_error(400, "only for items sold loose", "POST /api/items", body={**base_item, "price_per_kg_paise": 1,
-                                                                            "pack_sizes": [{"size": "250g", "price_paise": 1}]})
+    expect_error(400, "Add a pack price or a price for any weight.", "POST /api/items", body=base_item)
+    expect_error(400, "or the old price_per_kg_paise, not both", "POST /api/items", body={
+        **base_item, "price_paise": 1, "price_per_kg_paise": 1, "pack_sizes": [{"size": "250g", "price_paise": 1}]})
+    expect_error(400, "send price_paise with price_grams", "POST /api/items", body={
+        **base_item, "price_grams": 500, "pack_sizes": [{"size": "250g", "price_paise": 1}]})
+    # A packed item may also have a weight price: both are accepted on create.
+    status, both = call("POST /api/items", body={**base_item, "name": f"{NAME} Both", "price_paise": 1000, "price_grams": 250,
+                                                 "pack_sizes": [{"size": "250g", "price_paise": 1000}]})
+    assert status == 201 and both["price_paise"] == 1000 and both["price_grams"] == 250, both
+    assert [p["size"] for p in both["pack_sizes"]] == ["250g"], both
+    items_made.append((both["id"], {"name": both["name"], "category": "Check", "shelf_life_days": 10,
+                                    "price_paise": 1000, "price_grams": 250, "pack_sizes": [{"size": "250g", "price_paise": 1000}]}))
     expect_error(400, "listed twice", "POST /api/items", body={**base_item, "pack_sizes": [
         {"weight_g": 1200, "price_paise": 1}, {"weight_g": 1200, "price_paise": 2}]})
     expect_error(400, "listed twice", "POST /api/items", body={**base_item, "pack_sizes": [
