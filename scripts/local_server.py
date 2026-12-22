@@ -21,6 +21,16 @@ from urllib.parse import parse_qsl
 
 import boto3
 
+LOCAL_DYNAMODB = "http://127.0.0.1:8001"  # docker-compose.yml
+# Local DynamoDB by default, so local runs and every script that imports this module never touch the shop's tables.
+# ALLOW_PROD=1 uses the real tables with your AWS profile (only for deliberate prod scripts such as clean_test_data).
+USE_PROD = os.environ.get("ALLOW_PROD") == "1"
+if not USE_PROD:
+    os.environ["AWS_ENDPOINT_URL_DYNAMODB"] = LOCAL_DYNAMODB
+    os.environ.pop("AWS_PROFILE", None)  # dummy keys below win; real credentials are never needed or sent locally
+    os.environ["AWS_ACCESS_KEY_ID"] = "local"
+    os.environ["AWS_SECRET_ACCESS_KEY"] = "local"
+    os.environ.pop("AWS_SESSION_TOKEN", None)
 boto3.setup_default_session(region_name="us-east-1")
 for _env, _name in {
     "ITEMS_TABLE": "items",
@@ -160,6 +170,10 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     server = build_server()
     logger.info("Local API on http://%s:%d", *server.server_address)
+    if USE_PROD:
+        logger.warning("DynamoDB: PRODUCTION tables (ALLOW_PROD=1)")
+    else:
+        logger.info("DynamoDB: local at %s", LOCAL_DYNAMODB)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

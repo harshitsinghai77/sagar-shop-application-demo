@@ -1,0 +1,13 @@
+# Local DynamoDB for development. Data persists in .cache/dynamodb (git-ignored).
+#   docker compose up -d      start
+#   docker compose down       stop (data is kept)
+services:
+  dynamodb-local:
+    image: amazon/dynamodb-local:3.3.2
+    container_name: gujarati-sweets-dynamodb
+    command: "-jar DynamoDBLocal.jar -sharedDb -dbPath ./data -disableTelemetry"
+    working_dir: /home/dynamodblocal
+    ports:
+      - "127.0.0.1:8001:8000"
+    volumes:
+      - "./.cache/dynamodb:/home/dynamodblocal/data"
