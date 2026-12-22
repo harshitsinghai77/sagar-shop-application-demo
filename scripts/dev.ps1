@@ -14,9 +14,11 @@ Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object { $_.Co
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -like "*$root\frontend*vite*" } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-if ($Stop) { "stopped"; return }
+if ($Stop) { "stopped (local DynamoDB keeps running: docker compose down)"; return }
 
 New-Item -ItemType Directory -Force (Join-Path $root ".cache") | Out-Null
+docker compose -f (Join-Path $root "docker-compose.yml") up -d
+if ($LASTEXITCODE -ne 0) { throw "Local DynamoDB did not start. Start Docker Desktop and retry." }
 $envScript = Join-Path $root "scripts\dev-env.ps1"
 $api = Start-Process powershell -WindowStyle Hidden -PassThru -ArgumentList "-NoProfile", "-Command",
     ". '$envScript'; Set-Location '$root'; python -m scripts.local_server *> '$root\.cache\api.log'"
