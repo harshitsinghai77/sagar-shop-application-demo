@@ -43,7 +43,7 @@ export default function Login() {
       <div className="w-full max-w-sm space-y-6 rounded-2xl bg-white p-6 shadow-sm ring-1 ring-zinc-200">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Gujarati Sweets</h1>
-          <p className="mt-0.5 text-sm text-zinc-500">Shop manager. Sign in to continue.</p>
+          <p className="mt-0.5 text-sm text-zinc-500">Sign in to continue.</p>
         </div>
         {message && <Notice>{message}</Notice>}
         <form className="space-y-4" onSubmit={submitSignIn}>
