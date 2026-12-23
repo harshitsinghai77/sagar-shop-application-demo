@@ -120,15 +120,17 @@ def line_discount_paise(line: dict[str, Any]) -> int:
 
 def bill_discount_shares(sale: dict[str, Any]) -> list[int]:
     """SELL-11: the sale's bill discount split over its lines in proportion to line_total_paise, in whole paise.
-    The rounding leftover goes to the largest line, so the shares add up to the bill discount exactly."""
+    Each line gets the floor of its exact share. The leftover paise go one each to the lines with the largest
+    remainders (ties: earlier line first). The shares add up to the bill discount, and each share is at most its line total when the bill discount is at most the subtotal."""
     totals = [int(line["line_total_paise"]) for line in sale["lines"]]
     subtotal = sum(totals)
     bill = int(sale.get("bill_discount_paise", 0))  # sales saved before SELL-11 have no bill discount
     if subtotal == 0:
         return [0] * len(totals)
     shares = [bill * total // subtotal for total in totals]
-    largest = max(range(len(totals)), key=totals.__getitem__)
-    shares[largest] += bill - sum(shares)
+    by_remainder = sorted(range(len(totals)), key=lambda i: -(bill * totals[i] % subtotal))
+    for i in by_remainder[: bill - sum(shares)]:
+        shares[i] += 1
     return shares
 
 
