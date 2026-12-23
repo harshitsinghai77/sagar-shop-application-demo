@@ -6,8 +6,8 @@ import { createStore, useStore } from './state.js'
 export const MAX_BILLS = 8
 
 // n is the bill's number on the strip. A number freed by a save or discard goes to the next new bill.
-// sold_at is null for "now", or { date, time } in IST for a late entry (SELL-6).
-const blankBill = (id, n) => ({ id, n, label: '', lines: [], payment_mode: null, sold_at: null })
+// sold_at is null for "now", or { date, time } in IST for a late entry (SELL-6). discount is the typed whole-bill discount in rupees (SELL-11).
+const blankBill = (id, n) => ({ id, n, label: '', lines: [], payment_mode: null, sold_at: null, discount: '' })
 
 let nextId = 2
 const billsStore = createStore({ bills: [blankBill(1, 1)], activeId: 1, saving: [] })

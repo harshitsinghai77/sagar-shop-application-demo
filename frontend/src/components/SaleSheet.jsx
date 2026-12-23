@@ -103,6 +103,18 @@ export default function SaleSheet({ id, isOwner, onClose, onChanged }) {
               </section>
 
               <div className="space-y-1 border-t border-zinc-100 pt-4">
+                {sale.bill_discount_paise > 0 && (
+                  <>
+                    <div className="flex justify-between text-sm text-zinc-600">
+                      <span>Subtotal</span>
+                      <span className="tabular-nums">{formatRupees(sale.subtotal_paise)}</span>
+                    </div>
+                    <div className="flex justify-between text-sm text-zinc-600">
+                      <span>Bill discount</span>
+                      <span className="tabular-nums">-{formatRupees(sale.bill_discount_paise)}</span>
+                    </div>
+                  </>
+                )}
                 {sale.discount_paise > 0 && (
                   <div className="flex justify-between text-sm text-zinc-600">
                     <span>Discount</span>

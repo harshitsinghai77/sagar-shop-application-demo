@@ -203,9 +203,9 @@ function ReportBody({ data, range }) {
         )}
       </Panel>
 
-      <Panel title="Discounts" subtitle="Sales charged below the standard price">
-        {data.discounts.count === 0 ? (
-          <EmptyState title="No discounts">Nothing was sold below the standard price in this range.</EmptyState>
+      <Panel title="Discounts" subtitle="Price cuts and whole-bill discounts">
+        {data.discounts.count === 0 && data.discounts.bill_count === 0 ? (
+          <EmptyState title="No discounts">Nothing was sold below the standard price or with a bill discount in this range.</EmptyState>
         ) : (
           <>
             <div className="grid grid-cols-2 gap-3">
@@ -216,6 +216,9 @@ function ReportBody({ data, range }) {
               {discounted.map((item) => (
                 <Line key={item.item_id} label={item.item_name} sub={`${item.lines} ${item.lines === 1 ? 'sale line' : 'sale lines'}`} value={formatRupees(item.discount_paise)} />
               ))}
+              {data.discounts.bill_count > 0 && (
+                <Line label="Whole-bill discounts" sub={`${data.discounts.bill_count} ${data.discounts.bill_count === 1 ? 'sale' : 'sales'}`} value={formatRupees(data.discounts.bill_paise)} />
+              )}
             </ul>
           </>
         )}
