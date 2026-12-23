@@ -44,6 +44,17 @@ def _charged(entry: dict[str, Any], standard: int) -> int:
     return validate.integer(entry, "charged_price_paise", minimum=0, maximum=items.MAX_PRICE_PAISE)
 
 
+def _bill_discount(body: dict[str, Any], subtotal: int) -> int:
+    """SELL-11: a rupee amount off the whole bill. Missing or null means no bill discount."""
+    if body.get("bill_discount_paise") is None:
+        return 0
+    # The upper bound is the largest possible bill, so the message below is the one a worker sees.
+    discount = validate.integer(body, "bill_discount_paise", minimum=0, maximum=MAX_LINES * items.MAX_PRICE_PAISE * MAX_QUANTITY)
+    if discount > subtotal:
+        raise _bad("bill discount can't be more than the bill")
+    return discount
+
+
 def _record(item: dict[str, Any], pack_size: str, line_no: int, quantity: int, standard: int, charged: int, total: int) -> dict[str, Any]:
     return {
         "line_no": line_no,
@@ -105,6 +116,20 @@ def line_discount_paise(line: dict[str, Any]) -> int:
     """PL-3: standard price minus charged price, never negative, times the quantity sold. A loose line's prices are for its price_grams (1000 if missing)."""
     off = max(0, int(line["standard_price_paise"]) - int(line["charged_price_paise"]))
     return items.money_for(line["pack_size"], int(line["quantity"]), off, int(line.get("price_grams", items.DEFAULT_PRICE_GRAMS)))
+
+
+def bill_discount_shares(sale: dict[str, Any]) -> list[int]:
+    """SELL-11: the sale's bill discount split over its lines in proportion to line_total_paise, in whole paise.
+    The rounding leftover goes to the largest line, so the shares add up to the bill discount exactly."""
+    totals = [int(line["line_total_paise"]) for line in sale["lines"]]
+    subtotal = sum(totals)
+    bill = int(sale.get("bill_discount_paise", 0))  # sales saved before SELL-11 have no bill discount
+    if subtotal == 0:
+        return [0] * len(totals)
+    shares = [bill * total // subtotal for total in totals]
+    largest = max(range(len(totals)), key=totals.__getitem__)
+    shares[largest] += bill - sum(shares)
+    return shares
 
 
 def _allocate(lines: list[dict[str, Any]]) -> None:
@@ -211,6 +236,8 @@ def create_sale(event: Event) -> Response:
             lines.append(_line(entry, line_no))
         except ApiError as error:
             raise ApiError(error.status, f"line {line_no}: {error.message}") from None
+    subtotal = sum(line["line_total_paise"] for line in lines)
+    bill_discount = _bill_discount(body, subtotal)
     _allocate(lines)
     packs = _packs_by_batch(lines)
     if len(packs) > MAX_BATCHES:
@@ -221,8 +248,10 @@ def create_sale(event: Event) -> Response:
         "sale_date": db.ist_date(sold_at),
         "payment_mode": payment_mode,
         "lines": lines,
-        "total_paise": sum(line["line_total_paise"] for line in lines),
-        "discount_paise": sum(line_discount_paise(line) for line in lines),
+        "subtotal_paise": subtotal,
+        "bill_discount_paise": bill_discount,
+        "total_paise": subtotal - bill_discount,
+        "discount_paise": sum(line_discount_paise(line) for line in lines) + bill_discount,
         "deleted": False,
     }
     saved = db.save_with_audit(
