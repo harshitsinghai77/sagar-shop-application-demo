@@ -37,6 +37,9 @@ export default function SaleSheet({ id, isOwner, onClose, onChanged }) {
   }
 
   const late = sale && Math.abs(Date.parse(sale.created_at) - Date.parse(sale.sold_at)) > LATE_AFTER_MS
+  // SELL-11: discount_paise includes the bill discount, so show the price-only part on its own row
+  const billDiscountPaise = sale?.bill_discount_paise ?? 0
+  const priceDiscountPaise = (sale?.discount_paise ?? 0) - billDiscountPaise
 
   return (
     <Sheet open onClose={onClose} title={sale ? `Sale ${formatRupees(sale.total_paise)}` : 'Sale'}>
@@ -103,11 +106,23 @@ export default function SaleSheet({ id, isOwner, onClose, onChanged }) {
               </section>
 
               <div className="space-y-1 border-t border-zinc-100 pt-4">
-                {sale.discount_paise > 0 && (
+                {priceDiscountPaise > 0 && (
                   <div className="flex justify-between text-sm text-zinc-600">
-                    <span>Discount</span>
-                    <span className="tabular-nums">{formatRupees(sale.discount_paise)}</span>
+                    <span>Price discounts</span>
+                    <span className="tabular-nums">{formatRupees(priceDiscountPaise)}</span>
                   </div>
+                )}
+                {billDiscountPaise > 0 && (
+                  <>
+                    <div className="flex justify-between text-sm text-zinc-600">
+                      <span>Subtotal</span>
+                      <span className="tabular-nums">{formatRupees(sale.subtotal_paise)}</span>
+                    </div>
+                    <div className="flex justify-between text-sm text-zinc-600">
+                      <span>Bill discount</span>
+                      <span className="tabular-nums">-{formatRupees(billDiscountPaise)}</span>
+                    </div>
+                  </>
                 )}
                 <div className="flex justify-between text-base font-semibold">
                   <span>Total</span>

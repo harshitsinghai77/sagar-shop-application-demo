@@ -54,8 +54,14 @@ def _report(start: str, end: str) -> dict[str, Any]:
         "items": _item_rows(items),
         "wastage_by_reason": reasons,
         "vendors": _vendor_rows(vendors),
-        "discounts": _discounts(items),
+        "discounts": _discounts(items, bill_discounts(sale_rows)),
     }
+
+
+def bill_discounts(sale_rows: list[dict[str, Any]]) -> tuple[int, int]:
+    """SELL-11: (sales with a bill discount, total bill discount paise). Sales saved before SELL-11 count as none."""
+    bills = [int(sale.get("bill_discount_paise", 0)) for sale in sale_rows]
+    return sum(1 for bill in bills if bill), sum(bills)
 
 
 def _days(start: str, end: str) -> list[str]:
@@ -109,13 +115,14 @@ def _add_sale(sale: dict[str, Any], unit_costs: dict[str, int], days: dict[str, 
     day["sales_paise"] += total
     day["discount_paise"] += int(sale["discount_paise"])
     modes[sale["payment_mode"]] += total
-    for line in sale["lines"]:
+    shares = sales.bill_discount_shares(sale)
+    for line, share in zip(sale["lines"], shares, strict=True):
         item = _item(items, line)
         cogs = _line_cost(line, unit_costs)
         discount = sales.line_discount_paise(line)
         field = "grams_sold" if line["pack_size"] == LOOSE else "packs_sold"
         item[field] += int(line["quantity"])
-        item["sales_paise"] += int(line["line_total_paise"])
+        item["sales_paise"] += int(line["line_total_paise"]) - share  # net of the bill discount, so items add up to summary sales
         item["cogs_paise"] += cogs
         day["cogs_paise"] += cogs
         if discount:
@@ -188,17 +195,20 @@ def _item_rows(items: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     return sorted(rows, key=lambda row: row["sales_paise"], reverse=True)
 
 
-def _discounts(items: dict[str, dict[str, Any]]) -> dict[str, Any]:
-    """AN-5: discounted sale lines, biggest discount first."""
+def _discounts(items: dict[str, dict[str, Any]], bills: tuple[int, int]) -> dict[str, Any]:
+    """AN-5: discounted sale lines, biggest discount first. Bill discounts (SELL-11) are counted in total_paise but not in by_item."""
     by_item = [
         {"item_id": item_id, "item_name": item["item_name"], "lines": item["discount_lines"], "discount_paise": item["discount_paise"]}
         for item_id, item in items.items()
         if item["discount_lines"]
     ]
     by_item.sort(key=lambda row: row["discount_paise"], reverse=True)
+    bill_count, bill_paise = bills
     return {
         "count": sum(row["lines"] for row in by_item),
-        "total_paise": sum(row["discount_paise"] for row in by_item),
+        "total_paise": sum(row["discount_paise"] for row in by_item) + bill_paise,
+        "bill_count": bill_count,
+        "bill_paise": bill_paise,
         "by_item": by_item,
     }
 

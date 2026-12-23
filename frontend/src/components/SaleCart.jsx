@@ -37,6 +37,9 @@ const standardTotal = (line) => (line.packSize === 'loose' ? paiseForGrams(line.
 /** Discount on one line in paise. Only a charged price below standard counts. Integer math only. */
 const discountOf = (line) => (line.charged < line.standard ? Math.max(0, standardTotal(line) - lineTotal(line)) : 0)
 
+/** Whole-bill discount typed in rupees, in paise. Blank is 0. Null when the text is not an amount. */
+const billDiscountOf = (text) => (text.trim() === '' ? 0 : toPaise(text))
+
 export function Stepper({ label, value, max, onChange }) {
   const button = 'flex size-11 items-center justify-center rounded-lg bg-zinc-100 text-xl font-medium text-zinc-800 hover:bg-zinc-200 disabled:opacity-40'
   return (
@@ -285,7 +288,11 @@ export default function SaleCart({ bill, items, packsLeft, isMarked, onSaved, re
   const options = items.filter((i) => i.active && !i.merged_into).map((i) => ({ value: i.id, label: i.name, hint: i.category, item: i }))
   const picked = options.find((o) => normalize(o.label) === normalize(text))?.item
   const total = billTotal(bill)
-  const discount = lines.reduce((sum, line) => sum + discountOf(line), 0)
+  const lineDiscount = lines.reduce((sum, line) => sum + discountOf(line), 0)
+  // SELL-11: the whole-bill discount is taken off the subtotal of line totals.
+  const billDiscount = billDiscountOf(bill.discount)
+  const discountError = billDiscount === null ? 'Enter an amount like 20' : billDiscount > total ? `More than the bill subtotal of ${formatRupees(total)}` : ''
+  const discount = lineDiscount + (billDiscount ?? 0)
 
   function discard() {
     if (lines.length === 0) return closeBill(bill.id)
@@ -334,6 +341,7 @@ export default function SaleCart({ bill, items, packsLeft, isMarked, onSaved, re
     const bad = lines.find((l) => l.packSize === 'loose' && !looseLineOk(l))
     if (bad) return setNotice(`Enter a weight or amount for ${bad.itemName}.`)
     if (!mode) return setModeMissing(true)
+    if (discountError) return
     let soldAt
     if (lateAt) {
       soldAt = istToUtcIso(lateAt.date, lateAt.time)
@@ -346,6 +354,7 @@ export default function SaleCart({ bill, items, packsLeft, isMarked, onSaved, re
         method: 'POST',
         body: {
           ...(soldAt && { sold_at: soldAt }),
+          ...(billDiscount > 0 && { bill_discount_paise: billDiscount }),
           payment_mode: mode,
           lines: lines.map((l) => ({
             item_id: l.itemId,
@@ -425,13 +434,35 @@ export default function SaleCart({ bill, items, packsLeft, isMarked, onSaved, re
       </div>
 
       <div className="sticky bottom-16 space-y-3 rounded-b-2xl border-t border-zinc-200 bg-white p-4 md:bottom-0 md:p-5">
+        {billDiscount > 0 && (
+          <dl className="space-y-1 text-sm text-zinc-600">
+            <div className="flex justify-between">
+              <dt>Subtotal</dt>
+              <dd className="tabular-nums">{formatRupees(total)}</dd>
+            </div>
+            <div className="flex justify-between">
+              <dt>Bill discount</dt>
+              <dd className="tabular-nums">-{formatRupees(billDiscount)}</dd>
+            </div>
+          </dl>
+        )}
         <div className="flex items-end justify-between gap-3">
-          <div>
-            <p className="text-sm text-zinc-500">Bill total</p>
-            <p className="text-2xl font-semibold tabular-nums">{formatRupees(total)}</p>
+          <div className="min-w-0">
+            <p className="flex items-center gap-2 text-sm text-zinc-500">
+              {billDiscount > 0 ? 'Total to pay' : 'Bill total'}
+              {discount > 0 && <Badge tone="amber">Discount {formatRupees(discount)}</Badge>}
+            </p>
+            <p className="text-2xl font-semibold tabular-nums">{formatRupees(total - (billDiscount ?? 0))}</p>
           </div>
-          {discount > 0 && <Badge tone="amber">Discount {formatRupees(discount)}</Badge>}
+          <Field label="Bill discount (₹)" className="w-36 shrink-0">
+            <Input name="bill_discount" inputMode="decimal" placeholder="0" aria-invalid={discountError ? true : undefined} value={bill.discount} onChange={(e) => updateBill(bill.id, () => ({ discount: e.target.value }))} />
+          </Field>
         </div>
+        {discountError && (
+          <p role="alert" className="-mt-2 text-sm text-red-600">
+            {discountError}
+          </p>
+        )}
         <div role="group" aria-label="Payment mode" className="grid grid-cols-3 gap-2">
           {MODES.map((m) => (
             <button
@@ -453,7 +484,7 @@ export default function SaleCart({ bill, items, packsLeft, isMarked, onSaved, re
             Pick Cash, UPI or Card before saving.
           </p>
         )}
-        <Button size="lg" className="w-full" disabled={lines.length === 0 || saving} onClick={save}>
+        <Button size="lg" className="w-full" disabled={lines.length === 0 || saving || Boolean(discountError)} onClick={save}>
           {saving ? 'Saving…' : 'Save sale'}
         </Button>
       </div>
