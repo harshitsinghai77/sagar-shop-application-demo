@@ -210,7 +210,8 @@ class ShopStack(cdk.Stack):
             self,
             "Site",
             default_root_object="index.html",
-            price_class=cloudfront.PriceClass.PRICE_CLASS_ALL,
+            comment="gujrati-sweets-sagar-makronia site and /api",
+            price_class=cloudfront.PriceClass.PRICE_CLASS_200,
             default_behavior=cloudfront.BehaviorOptions(
                 origin=origins.S3BucketOrigin.with_origin_access_control(site_bucket),
                 viewer_protocol_policy=cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
