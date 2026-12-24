@@ -127,7 +127,6 @@ function SignedInApp() {
       <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r border-zinc-200 bg-white p-4 md:flex">
         <div className="mb-6 px-3">
           <p className="text-base font-semibold tracking-tight">Gujarati Sweets</p>
-          <p className="text-xs text-zinc-500">Shop manager</p>
         </div>
         <nav className="space-y-1">
           {pages.map((page) => (

@@ -42,7 +42,7 @@ export default function Login() {
     <main className="flex min-h-dvh items-center justify-center bg-zinc-50 p-4">
       <div className="w-full max-w-sm space-y-6 rounded-2xl bg-white p-6 shadow-sm ring-1 ring-zinc-200">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Gujarati Sweets</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Gujarati Sweets Makronia</h1>
           <p className="mt-0.5 text-sm text-zinc-500">Sign in to continue.</p>
         </div>
         {message && <Notice>{message}</Notice>}
