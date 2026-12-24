@@ -20,7 +20,7 @@ try {
     }
     finally { Pop-Location }
 
-    $outputs = (Get-Content (Join-Path $root "infra\outputs.json") -Raw | ConvertFrom-Json).GujaratiSweets
+    $outputs = (Get-Content (Join-Path $root "infra\outputs.json") -Raw | ConvertFrom-Json)."gujrati-sweets-sagar-makronia"
     if (-not $SkipSite) {
         Push-Location (Join-Path $root "frontend")
         try {

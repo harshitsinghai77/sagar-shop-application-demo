@@ -15,7 +15,7 @@ from pathlib import Path
 import boto3
 
 ROOT = Path(__file__).resolve().parent.parent
-OUTPUTS = json.loads((ROOT / "infra" / "outputs.json").read_text())["GujaratiSweets"]
+OUTPUTS = json.loads((ROOT / "infra" / "outputs.json").read_text())["gujrati-sweets-sagar-makronia"]
 
 
 def temporary_password() -> str:
