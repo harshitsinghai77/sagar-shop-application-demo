@@ -28,7 +28,7 @@ sys.path.insert(0, str(REPO_ROOT))
 from backend.app import ROUTES
 from backend.routes import PUBLIC_ROUTES
 
-TABLE_PREFIX = "gujarati-sweets"
+TABLE_PREFIX = "gujrati-sweets-sagar-makronia"
 
 
 class ShopStack(cdk.Stack):
@@ -68,7 +68,7 @@ class ShopStack(cdk.Stack):
         user_pool = cognito.UserPool(
             self,
             "UserPool",
-            user_pool_name="gujarati-sweets-users",
+            user_pool_name="gujrati-sweets-sagar-makronia-users",
             feature_plan=cognito.FeaturePlan.ESSENTIALS,
             self_sign_up_enabled=False,
             sign_in_aliases=cognito.SignInAliases(username=True),
@@ -153,7 +153,7 @@ class ShopStack(cdk.Stack):
             iam.PolicyStatement(actions=["dynamodb:PutItem", "dynamodb:Query"], resources=[audit_table.table_arn])
         )
 
-        http_api = apigw.HttpApi(self, "HttpApi", create_default_stage=False)
+        http_api = apigw.HttpApi(self, "HttpApi", api_name="gujrati-sweets-sagar-makronia", create_default_stage=False)
 
         apigw.HttpStage(
             self,
@@ -256,5 +256,5 @@ if not account:
     sys.exit("CDK_DEFAULT_ACCOUNT is not set. Run . .\\scripts\\dev-env.ps1 first.")
 
 app = cdk.App()
-ShopStack(app, "GujaratiSweets", env=cdk.Environment(account=account, region="us-east-1"))
+ShopStack(app, "gujrati-sweets-sagar-makronia", env=cdk.Environment(account=account, region="us-east-1"))
 app.synth()
