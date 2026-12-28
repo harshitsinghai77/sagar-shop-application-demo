@@ -10,7 +10,17 @@ from backend import complaints, db, purchases, sales, validate, wastage
 from backend.items import LOOSE, money_for
 from backend.web import Event, Response, current_user, json_response, require_owner
 
-BATCH_FIELDS = ("id", "pack_size", "cost_paise", "cost_per_kg_paise", "quantity", "arrived_at", "deleted", "vendor_id", "vendor_name")
+BATCH_FIELDS = (
+    "id",
+    "pack_size",
+    "cost_paise",
+    "cost_per_kg_paise",
+    "quantity",
+    "arrived_at",
+    "deleted",
+    "vendor_id",
+    "vendor_name",
+)
 DAY_KEYS = ("sales_paise", "cogs_paise", "wastage_paise", "discount_paise", "sale_count")
 
 
@@ -22,7 +32,9 @@ def get_report(event: Event) -> Response:
 
 def _report(start: str, end: str) -> dict[str, Any]:
     sale_rows = db.scan_all(sales.ENTITY, condition=Attr("sale_date").between(start, end) & Attr("deleted").eq(False))
-    waste_rows = db.scan_all(wastage.ENTITY, condition=Attr("wasted_date").between(start, end) & Attr("deleted").eq(False))
+    waste_rows = db.scan_all(
+        wastage.ENTITY, condition=Attr("wasted_date").between(start, end) & Attr("deleted").eq(False)
+    )
     complaint_rows = db.scan_all(complaints.ENTITY, condition=Attr("purchase_date").between(start, end))
     batch_rows = db.scan_all(purchases.BATCH, fields=BATCH_FIELDS)
 
@@ -108,7 +120,9 @@ def _vendor(vendors: dict[str, dict[str, Any]], row: dict[str, Any]) -> dict[str
     )
 
 
-def _add_sale(sale: dict[str, Any], unit_costs: dict[str, int], days: dict[str, dict[str, int]], items: dict, modes: dict) -> None:
+def _add_sale(
+    sale: dict[str, Any], unit_costs: dict[str, int], days: dict[str, dict[str, int]], items: dict, modes: dict
+) -> None:
     day = days[sale["sale_date"]]
     total = int(sale["total_paise"])
     day["sale_count"] += 1
@@ -122,7 +136,9 @@ def _add_sale(sale: dict[str, Any], unit_costs: dict[str, int], days: dict[str, 
         discount = sales.line_discount_paise(line)
         field = "grams_sold" if line["pack_size"] == LOOSE else "packs_sold"
         item[field] += int(line["quantity"])
-        item["sales_paise"] += int(line["line_total_paise"]) - share  # net of the bill discount, so items add up to summary sales
+        item["sales_paise"] += (
+            int(line["line_total_paise"]) - share
+        )  # net of the bill discount, so items add up to summary sales
         item["cogs_paise"] += cogs
         day["cogs_paise"] += cogs
         if discount:
@@ -130,7 +146,9 @@ def _add_sale(sale: dict[str, Any], unit_costs: dict[str, int], days: dict[str, 
             item["discount_paise"] += discount
 
 
-def _add_waste(entry: dict[str, Any], days: dict[str, dict[str, int]], items: dict, vendors: dict, reasons: dict) -> None:
+def _add_waste(
+    entry: dict[str, Any], days: dict[str, dict[str, int]], items: dict, vendors: dict, reasons: dict
+) -> None:
     quantity, loss = int(entry["quantity"]), int(entry["loss_paise"])
     loose = entry["pack_size"] == LOOSE
     unit = "grams" if loose else "packs"
@@ -198,7 +216,12 @@ def _item_rows(items: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
 def _discounts(items: dict[str, dict[str, Any]], bills: tuple[int, int]) -> dict[str, Any]:
     """AN-5: discounted sale lines, biggest discount first. Bill discounts (SELL-11) are counted in total_paise but not in by_item."""
     by_item = [
-        {"item_id": item_id, "item_name": item["item_name"], "lines": item["discount_lines"], "discount_paise": item["discount_paise"]}
+        {
+            "item_id": item_id,
+            "item_name": item["item_name"],
+            "lines": item["discount_lines"],
+            "discount_paise": item["discount_paise"],
+        }
         for item_id, item in items.items()
         if item["discount_lines"]
     ]

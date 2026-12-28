@@ -135,7 +135,9 @@ def save_with_audit(
     return item
 
 
-def update_with_audit(*, kind: str, old: dict[str, Any], changes: dict[str, Any], actor: str, action: str) -> dict[str, Any]:
+def update_with_audit(
+    *, kind: str, old: dict[str, Any], changes: dict[str, Any], actor: str, action: str
+) -> dict[str, Any]:
     """Set some fields of an entity in place, plus its audit records, in one transaction.
 
     Unlike save_with_audit this is an Update, not a Put, so a stale copy read earlier can't undo
@@ -212,7 +214,7 @@ def _commit(
         if set(codes) & conflicts:
             logger.info("Write conflict on %s %s", kind, item["id"])
             raise ApiError(HTTPStatus.CONFLICT, CONFLICT_MESSAGE) from None
-        logger.error("Transaction cancelled on %s %s: %s", kind, item["id"], sorted(map(str, codes)))
+        logger.exception("Transaction cancelled on %s %s: %s", kind, item["id"], sorted(map(str, codes)))
         raise
     logger.info("%s %s %s by %s", action, kind, item["id"], actor)
 

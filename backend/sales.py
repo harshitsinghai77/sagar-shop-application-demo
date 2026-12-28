@@ -8,7 +8,17 @@ from typing import Any
 from boto3.dynamodb.conditions import Attr
 
 from backend import db, expiry, items, purchases, validate
-from backend.web import ApiError, Event, Response, User, current_user, json_body, json_response, path_param, require_owner
+from backend.web import (
+    ApiError,
+    Event,
+    Response,
+    User,
+    current_user,
+    json_body,
+    json_response,
+    path_param,
+    require_owner,
+)
 
 ENTITY = "SALE"
 PAYMENT_MODES = ("cash", "upi", "card")
@@ -49,13 +59,17 @@ def _bill_discount(body: dict[str, Any], subtotal: int) -> int:
     if body.get("bill_discount_paise") is None:
         return 0
     # The upper bound is the largest possible bill, so the message below is the one a worker sees.
-    discount = validate.integer(body, "bill_discount_paise", minimum=0, maximum=MAX_LINES * items.MAX_PRICE_PAISE * MAX_QUANTITY)
+    discount = validate.integer(
+        body, "bill_discount_paise", minimum=0, maximum=MAX_LINES * items.MAX_PRICE_PAISE * MAX_QUANTITY
+    )
     if discount > subtotal:
         raise _bad("bill discount can't be more than the bill")
     return discount
 
 
-def _record(item: dict[str, Any], pack_size: str, line_no: int, quantity: int, standard: int, charged: int, total: int) -> dict[str, Any]:
+def _record(
+    item: dict[str, Any], pack_size: str, line_no: int, quantity: int, standard: int, charged: int, total: int
+) -> dict[str, Any]:
     return {
         "line_no": line_no,
         "item_id": item["id"],
@@ -87,7 +101,15 @@ def _loose_line(item: dict[str, Any], entry: dict[str, Any], line_no: int) -> di
     charged = _charged(entry, standard)
     if by_weight:
         grams = validate.integer(entry, "quantity", minimum=1, maximum=MAX_LOOSE_GRAMS)
-        line = _record(item, items.LOOSE, line_no, grams, standard, charged, items.money_for(items.LOOSE, grams, charged, ref_grams))
+        line = _record(
+            item,
+            items.LOOSE,
+            line_no,
+            grams,
+            standard,
+            charged,
+            items.money_for(items.LOOSE, grams, charged, ref_grams),
+        )
     else:
         amount = validate.integer(entry, "amount_paise", minimum=1, maximum=items.MAX_PRICE_PAISE)
         if charged == 0:
@@ -115,7 +137,9 @@ def _line(entry: dict[str, Any], line_no: int) -> dict[str, Any]:
 def line_discount_paise(line: dict[str, Any]) -> int:
     """PL-3: standard price minus charged price, never negative, times the quantity sold. A loose line's prices are for its price_grams (1000 if missing)."""
     off = max(0, int(line["standard_price_paise"]) - int(line["charged_price_paise"]))
-    return items.money_for(line["pack_size"], int(line["quantity"]), off, int(line.get("price_grams", items.DEFAULT_PRICE_GRAMS)))
+    return items.money_for(
+        line["pack_size"], int(line["quantity"]), off, int(line.get("price_grams", items.DEFAULT_PRICE_GRAMS))
+    )
 
 
 def bill_discount_shares(sale: dict[str, Any]) -> list[int]:
@@ -216,7 +240,9 @@ def _totals(sales: list[dict[str, Any]]) -> dict[str, Any]:
         "count": len(live),
         "total_paise": sum(int(sale["total_paise"]) for sale in live),
         "discount_paise": sum(int(sale["discount_paise"]) for sale in live),
-        "by_mode": {mode: sum(int(s["total_paise"]) for s in live if s["payment_mode"] == mode) for mode in PAYMENT_MODES},
+        "by_mode": {
+            mode: sum(int(s["total_paise"]) for s in live if s["payment_mode"] == mode) for mode in PAYMENT_MODES
+        },
     }
 
 
@@ -331,7 +357,15 @@ def stock(event: Event) -> Response:
     body = []
     for i, p in sorted(packs.keys() | expired.keys()):
         if p == items.LOOSE:
-            body.append({"item_id": i, "pack_size": p, "unit": "g", "grams_left": packs[(i, p)], "expired_grams": expired[(i, p)]})
+            body.append(
+                {
+                    "item_id": i,
+                    "pack_size": p,
+                    "unit": "g",
+                    "grams_left": packs[(i, p)],
+                    "expired_grams": expired[(i, p)],
+                }
+            )
         else:
             body.append({"item_id": i, "pack_size": p, "packs_left": packs[(i, p)], "expired_packs": expired[(i, p)]})
     low = []

@@ -15,9 +15,24 @@ STATUSES = ("open", "resolved")
 MAX_PAST = timedelta(days=60)
 DESCRIPTION_MAX = 500
 NOTE_MAX = 500
-NO_BATCH: dict[str, Any] = {"batch_id": None, "pack_size": None, "vendor_id": None, "vendor_name": None, "batch_arrived_at": None}
+NO_BATCH: dict[str, Any] = {
+    "batch_id": None,
+    "pack_size": None,
+    "vendor_id": None,
+    "vendor_name": None,
+    "batch_arrived_at": None,
+}
 BATCH_LINK_FIELDS = tuple(NO_BATCH)
-BATCH_CHOICE_FIELDS = ("id", "pack_size", "arrived_at", "expiry_date", "vendor_id", "vendor_name", "quantity", "quantity_left")
+BATCH_CHOICE_FIELDS = (
+    "id",
+    "pack_size",
+    "arrived_at",
+    "expiry_date",
+    "vendor_id",
+    "vendor_name",
+    "quantity",
+    "quantity_left",
+)
 
 
 def _bad(message: str) -> ApiError:
@@ -80,7 +95,9 @@ def list_complaints(event: Event) -> Response:
     status = query.get("status")
     if status is not None and status not in STATUSES:
         raise _bad("status must be open or resolved")
-    filters = {key: validate.text(query, key, required=False, max_len=64) for key in ("item_id", "vendor_id", "batch_id")}
+    filters = {
+        key: validate.text(query, key, required=False, max_len=64) for key in ("item_id", "vendor_id", "batch_id")
+    }
     # shortcut: full scan filtered in Python, fine for a few thousand complaints, add a keyed query when it grows.
     matching = [c for c in db.scan_all(ENTITY) if all(not v or c[key] == v for key, v in filters.items())]
     counts = Counter(c["status"] for c in matching)
@@ -124,10 +141,18 @@ def _next_state(body: dict[str, Any], old: dict[str, Any], actor: str) -> tuple[
     else:
         link = {field: old[field] for field in BATCH_LINK_FIELDS}
     status = validate.choice(body, "status", STATUSES) if "status" in body else old["status"]
-    note = validate.text(body, "resolution_note", required=False, max_len=NOTE_MAX) if "resolution_note" in body else old["resolution_note"]
+    note = (
+        validate.text(body, "resolution_note", required=False, max_len=NOTE_MAX)
+        if "resolution_note" in body
+        else old["resolution_note"]
+    )
     fields: dict[str, Any] = {
-        "description": validate.text(body, "description", max_len=DESCRIPTION_MAX) if "description" in body else old["description"],
-        "customer_name": validate.text(body, "customer_name", required=False, max_len=80) if "customer_name" in body else old["customer_name"],
+        "description": validate.text(body, "description", max_len=DESCRIPTION_MAX)
+        if "description" in body
+        else old["description"],
+        "customer_name": validate.text(body, "customer_name", required=False, max_len=80)
+        if "customer_name" in body
+        else old["customer_name"],
         "customer_phone": validate.phone(body, "customer_phone") if "customer_phone" in body else old["customer_phone"],
         **link,
         "status": status,

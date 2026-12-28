@@ -7,7 +7,17 @@ from typing import Any
 from boto3.dynamodb.conditions import Attr
 
 from backend import db, items, purchases, sales, validate
-from backend.web import ApiError, Event, Response, User, current_user, json_body, json_response, path_param, require_owner
+from backend.web import (
+    ApiError,
+    Event,
+    Response,
+    User,
+    current_user,
+    json_body,
+    json_response,
+    path_param,
+    require_owner,
+)
 
 ENTITY = "WASTE"
 REASONS = ("damaged", "expired", "spoiled", "staff_error", "customer_return", "other", "count_difference")
@@ -49,7 +59,9 @@ def _totals(user: User, rows: list[dict[str, Any]]) -> dict[str, Any]:
         "packs": sum(int(row["quantity"]) for row in packed),
         "grams": sum(int(row["quantity"]) for row in loose),
         "by_reason": {reason: sum(int(r["quantity"]) for r in packed if r["reason"] == reason) for reason in REASONS},
-        "grams_by_reason": {reason: sum(int(r["quantity"]) for r in loose if r["reason"] == reason) for reason in REASONS},
+        "grams_by_reason": {
+            reason: sum(int(r["quantity"]) for r in loose if r["reason"] == reason) for reason in REASONS
+        },
     }
     if user.is_owner:
         totals["loss_paise"] = sum(int(row["loss_paise"]) for row in live)
@@ -105,7 +117,9 @@ def create_wastage(event: Event) -> Response:
         old=None,
         actor=user.username,
         action="create",
-        extra=[sales.stock_update(batch["id"], quantity, take=True, expect_left=left if reason == COUNT_REASON else None)],
+        extra=[
+            sales.stock_update(batch["id"], quantity, take=True, expect_left=left if reason == COUNT_REASON else None)
+        ],
         extra_conflict=STOCK_CHANGED_MESSAGE,
     )
     return json_response(HTTPStatus.CREATED, purchases.for_user(user, saved))

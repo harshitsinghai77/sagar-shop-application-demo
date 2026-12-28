@@ -39,9 +39,7 @@ def me(event: Event) -> Response:
 def _for_user(user: User, records: list[dict]) -> list[dict]:
     """Buy, batch and wastage audit records hold cost fields in old and new, so staff get them with costs removed."""
     return [
-        purchases.for_user(user, r)
-        if r["entity_type"] in (purchases.ENTITY, purchases.BATCH, wastage.ENTITY)
-        else r
+        purchases.for_user(user, r) if r["entity_type"] in (purchases.ENTITY, purchases.BATCH, wastage.ENTITY) else r
         for r in records
     ]
 

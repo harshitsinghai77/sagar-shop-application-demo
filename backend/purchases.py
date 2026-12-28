@@ -33,7 +33,6 @@ def unit_cost(batch: dict[str, Any]) -> int:
     return int(batch[cost_key(batch["pack_size"])])
 
 
-
 def for_user(user: User, body: Any) -> Any:
     """Owners get the body as stored. Staff get it with every cost field removed, at any depth."""
     return body if user.is_owner else _without_costs(body)
@@ -255,7 +254,9 @@ def update_purchase(event: Event) -> Response:
         raise ApiError(HTTPStatus.CONFLICT, DELETED_MESSAGE)
     validate.expect_version(body, old)
     payment = _payment(body, old["arrival_date"], old)
-    bill_number = validate.text(body, "bill_number", required=False, max_len=40) if "bill_number" in body else old["bill_number"]
+    bill_number = (
+        validate.text(body, "bill_number", required=False, max_len=40) if "bill_number" in body else old["bill_number"]
+    )
     became_paid = old["payment_status"] == "unpaid" and payment["payment_status"] == "paid"
     saved = db.save_with_audit(
         kind=ENTITY,
