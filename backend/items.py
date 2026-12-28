@@ -10,10 +10,29 @@ from backend.web import ApiError, Event, Response, current_user, json_body, json
 
 ENTITY = "ITEM"
 # What the UI lists and edits; audit fields (created_*, updated_*) are only read via history.
-LIST_FIELDS = ("id", "name", "category", "shelf_life_days", "pack_sizes", "low_stock_threshold",
-               "first_alert_pct", "second_alert_days", "active", "merged_into", "merged_into_name", "version",
-               "price_paise", "price_grams", "price_per_kg_paise")
-PRICE_KEYS = ("sold_loose", "price_paise", "price_grams", "price_per_kg_paise")  # replaced on every save, so a removed weight price is dropped
+LIST_FIELDS = (
+    "id",
+    "name",
+    "category",
+    "shelf_life_days",
+    "pack_sizes",
+    "low_stock_threshold",
+    "first_alert_pct",
+    "second_alert_days",
+    "active",
+    "merged_into",
+    "merged_into_name",
+    "version",
+    "price_paise",
+    "price_grams",
+    "price_per_kg_paise",
+)
+PRICE_KEYS = (
+    "sold_loose",
+    "price_paise",
+    "price_grams",
+    "price_per_kg_paise",
+)  # replaced on every save, so a removed weight price is dropped
 NAME_FIELDS = ("id", "name", "category", "active")
 PACK_SIZES = ("250g", "500g", "1kg", "2kg", "5kg", "piece")
 FIXED_GRAMS = {"250g": 250, "500g": 500, "1kg": 1000, "2kg": 2000, "5kg": 5000}
@@ -98,7 +117,9 @@ def _pack_sizes(body: dict[str, Any]) -> list[dict[str, Any]]:
         else:
             size = entry.get("size")
             if size not in PACK_SIZES:
-                raise ApiError(HTTPStatus.BAD_REQUEST, f"pack size must be one of {', '.join(PACK_SIZES)}, or a weight_g")
+                raise ApiError(
+                    HTTPStatus.BAD_REQUEST, f"pack size must be one of {', '.join(PACK_SIZES)}, or a weight_g"
+                )
             grams = FIXED_GRAMS.get(size)
         if size in seen:
             raise ApiError(HTTPStatus.BAD_REQUEST, f"pack size {size} is listed twice")
@@ -112,15 +133,22 @@ def _weight_price(body: dict[str, Any]) -> dict[str, int]:
     """Optional price for a weight: price_paise per price_grams. price_per_kg_paise is the old input: the same price for 1000 g."""
     if body.get("price_per_kg_paise") is not None:
         if body.get("price_paise") is not None or body.get("price_grams") not in (None, DEFAULT_PRICE_GRAMS):
-            raise ApiError(HTTPStatus.BAD_REQUEST, "send price_paise with price_grams, or the old price_per_kg_paise, not both")
-        return {"price_paise": validate.integer(body, "price_per_kg_paise", minimum=1, maximum=MAX_PRICE_PAISE), "price_grams": DEFAULT_PRICE_GRAMS}
+            raise ApiError(
+                HTTPStatus.BAD_REQUEST, "send price_paise with price_grams, or the old price_per_kg_paise, not both"
+            )
+        return {
+            "price_paise": validate.integer(body, "price_per_kg_paise", minimum=1, maximum=MAX_PRICE_PAISE),
+            "price_grams": DEFAULT_PRICE_GRAMS,
+        }
     if body.get("price_paise") is None:
         if body.get("price_grams") is not None:
             raise ApiError(HTTPStatus.BAD_REQUEST, "send price_paise with price_grams")
         return {}
     return {
         "price_paise": validate.integer(body, "price_paise", minimum=1, maximum=MAX_PRICE_PAISE),
-        "price_grams": validate.integer(body, "price_grams", minimum=1, maximum=MAX_PRICE_GRAMS, default=DEFAULT_PRICE_GRAMS),
+        "price_grams": validate.integer(
+            body, "price_grams", minimum=1, maximum=MAX_PRICE_GRAMS, default=DEFAULT_PRICE_GRAMS
+        ),
     }
 
 
@@ -133,7 +161,9 @@ def _fields(body: dict[str, Any]) -> dict[str, Any]:
         "low_stock_threshold": validate.integer(body, "low_stock_threshold", minimum=0, maximum=10_000, default=0),
         # EXP-2: first alert at this % of shelf life, second alert this many days before expiry.
         "first_alert_pct": validate.integer(body, "first_alert_pct", minimum=1, maximum=99, default=50),
-        "second_alert_days": validate.integer(body, "second_alert_days", minimum=0, maximum=shelf_life, default=min(1, shelf_life)),
+        "second_alert_days": validate.integer(
+            body, "second_alert_days", minimum=0, maximum=shelf_life, default=min(1, shelf_life)
+        ),
         "active": validate.boolean(body, "active", default=True),
         "pack_sizes": _pack_sizes(body),
         **_weight_price(body),
@@ -141,7 +171,6 @@ def _fields(body: dict[str, Any]) -> dict[str, Any]:
     if not fields["pack_sizes"] and "price_paise" not in fields:
         raise ApiError(HTTPStatus.BAD_REQUEST, "Add a pack price or a price for any weight.")
     return fields
-
 
 
 def _check_name(name: str, others: list[dict[str, Any]], confirm_similar: bool) -> None:
@@ -168,7 +197,9 @@ def active_item(item_id: str) -> dict[str, Any]:
     if item is None:
         raise ApiError(HTTPStatus.BAD_REQUEST, "item not found")
     if item.get("merged_into"):
-        raise ApiError(HTTPStatus.BAD_REQUEST, f"{item['name']} was merged into {item['merged_into_name']}. Use that item instead.")
+        raise ApiError(
+            HTTPStatus.BAD_REQUEST, f"{item['name']} was merged into {item['merged_into_name']}. Use that item instead."
+        )
     if not item["active"]:
         raise ApiError(HTTPStatus.BAD_REQUEST, f"{item['name']} is inactive")
     return item

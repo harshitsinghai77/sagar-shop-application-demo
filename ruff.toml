@@ -1,0 +1,30 @@
+# Ruff settings for backend/ only. Run: ruff check backend; ruff format --check backend
+line-length = 120
+target-version = "py315"
+
+[lint]
+select = [
+    "E", "W", "F",   # pycodestyle and pyflakes: errors, undefined names, unused code
+    "I",             # import order
+    "B",             # bugbear: mutable defaults, loop-variable closures, bad except
+    "UP",            # modern syntax for the target Python version
+    "SIM",           # simpler equivalent code
+    "C4",            # comprehension cleanups
+    "PERF",          # slow patterns in loops
+    "RUF",           # ruff's own checks, e.g. ambiguous unicode characters
+    "C90",           # cyclomatic complexity: a function is too branchy
+    "S",             # bandit: security smells such as shell=True and hardcoded secrets
+    "T20",           # no print()
+    "PTH",           # pathlib instead of os.path
+    "BLE",           # no bare or blind except
+    "TRY",           # exception handling smells
+    "G",             # logging with format strings
+    "ANN201",        # public functions declare a return type (AGENTS.md rule)
+]
+ignore = [
+    "E501",          # line length: ruff format wraps code, long strings are allowed
+    "TRY003",        # long messages in exceptions are the house style (ApiError messages)
+]
+
+[lint.mccabe]
+max-complexity = 12

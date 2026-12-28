@@ -46,7 +46,9 @@ def expiry_alerts(event: Event) -> Response:
     day = today()
     rules = {
         item["id"]: item
-        for item in db.scan_all(items.ENTITY, fields=("id", "name", "shelf_life_days", "first_alert_pct", "second_alert_days"))
+        for item in db.scan_all(
+            items.ENTITY, fields=("id", "name", "shelf_life_days", "first_alert_pct", "second_alert_days")
+        )
     }
     # shortcut: full scan of batches for every page load, fine for a few thousand batches, add an expiry-keyed index when it grows.
     condition = Attr("deleted").eq(False) & Attr("quantity_left").gt(0)

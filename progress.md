@@ -5,6 +5,7 @@
 - Live in production. Milestones M0 to M9 are merged and deployed (last deploy 2026-12-21, after PR #12). History is in git and the PRs.
 - Not built: Hindi/English toggle, daily backups, seasonal and weather analytics. Loose items have no low-stock alert.
 - Development runs against local DynamoDB in Docker (`docker-compose.yml`), not the live tables.
+- Python lint and format for `backend/` run with ruff (`ruff.toml`, pinned in `requirements-dev.txt`). `scripts/` and `infra/` are not linted.
 
 ## Open questions for the owner
 
